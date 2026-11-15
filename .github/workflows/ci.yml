@@ -31,6 +31,9 @@ jobs:
       - name: Tests
         run: npm test
 
+      - name: Deploy scripts parse
+        run: for f in deploy/*.sh; do bash -n "$f"; done
+
       # Builds release/nivida-<stamp>.tar.gz and fails if it would ship data or secrets.
       - name: Release tarball
         run: npm run release

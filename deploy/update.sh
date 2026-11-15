@@ -33,7 +33,7 @@ rm -rf "$PREV" && mkdir -p "$PREV"
 tar -C "$APP" --exclude=./data -cf - . | tar -C "$PREV" -xf -
 say "3/4 Installing the new version"
 find "$APP" -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} +
-tar -C "$SRC" --exclude=./data --exclude=./node_modules --exclude=./release -cf - . | tar -C "$APP" -xf -
+tar -C "$SRC" --exclude=./data --exclude=./node_modules --exclude=./release --exclude=./.git --exclude=./.github --exclude=./.claude -cf - . | tar -C "$APP" -xf -
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund --loglevel=error)
 chown -R root:root "$APP" && chown -R nivida:nivida "$DATA"
 [ "$TEST_MODE" = 1 ] || { install -m 644 "$APP/deploy/nivida.service" /etc/systemd/system/nivida.service; systemctl daemon-reload; }

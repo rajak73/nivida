@@ -40,7 +40,7 @@ id nivida >/dev/null 2>&1 || useradd --system --home-dir "$APP" --shell /usr/sbi
 mkdir -p "$APP" "$DATA" "$DATA/backups" "$DATA/files"
 if [ "$(cd "$SRC" && pwd -P)" != "$(cd "$APP" && pwd -P)" ]; then
   find "$APP" -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} +
-  tar -C "$SRC" --exclude=./data --exclude=./node_modules --exclude=./release -cf - . | tar -C "$APP" -xf -
+  tar -C "$SRC" --exclude=./data --exclude=./node_modules --exclude=./release --exclude=./.git --exclude=./.github --exclude=./.claude -cf - . | tar -C "$APP" -xf -
 fi
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund --loglevel=error)
 chown -R root:root "$APP"
