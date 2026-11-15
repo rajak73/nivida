@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+release/
+
+# Local data: databases, client documents, backups (never commit)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets
+*.env
+.env*
+
+# Local tool state
+.claude/
+.DS_Store

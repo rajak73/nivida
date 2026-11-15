@@ -1,0 +1,77 @@
+# Nivida — go live
+
+Everything is built and tested. To launch you only supply accounts and details, then run four commands.
+
+## 1. What you need (one-time, ~1–3 days of paperwork)
+
+| Item | Why | Where |
+|---|---|---|
+| A domain (e.g. nividadesk.in) | your website | any registrar |
+| An Ubuntu 22.04/24.04 server (2 GB RAM, 40 GB disk is plenty to start) | runs Nivida | DigitalOcean / AWS Lightsail / Hetzner / E2E (India) |
+| MSG91 or 2Factor account **with a DLT-approved OTP template** | sellers confirm consent by OTP on their own phone (required by DPDP) | msg91.com → DLT registration (TRAI rules) |
+| Resend account with your domain verified (or a webhook to your own mailer) | password resets, invites, reminders | resend.com |
+| Company details: legal name, address, GSTIN (if registered), state code | printed on your invoices and legal pages | — |
+| A grievance officer (name + email) | IT Rules 2021 and DPDP Act | can be you at the start |
+| Bank account / UPI ID for customer payments | firms pay your subscription | — |
+| *Optional:* Razorpay account (Payment Links + webhook) | online payment of your invoices | razorpay.com |
+| *Optional:* WhatsApp Cloud API number with templates `deadline_reminder`, `document_expiry`, `bid_changed` | WhatsApp reminders (email works without it) | Meta Business Manager |
+| *Optional:* Anthropic API key | AI reading of buyer-added terms (rules already find ~96–98%; AI adds the long tail). Only public ATC text is sent. About ₹5–6 per new bid at the default model. | console.anthropic.com |
+
+## 2. Fill in your settings
+
+Copy `deploy/nivida.env.example` to `nivida.env` and fill it in. Check it on your laptop:
+
+```bash
+npm run preflight -- nivida.env
+```
+
+It lists every missing or example value in plain words. Fix until it says **All required settings look right.**
+
+## 3. Build and upload the release
+
+```bash
+npm run release
+scp release/nivida-*.tar.gz ubuntu@YOUR-SERVER-IP:~/nivida.tar.gz
+scp nivida.env ubuntu@YOUR-SERVER-IP:~/nivida.env
+```
+
+## 4. Set up the server (one command)
+
+Point your domain's DNS **A record** to the server IP first. Then on the server:
+
+```bash
+rm -rf ~/nivida-release && mkdir ~/nivida-release && tar -xzf ~/nivida.tar.gz -C ~/nivida-release && cd ~/nivida-release
+sudo bash deploy/setup.sh ~/nivida.env
+```
+
+It installs Node 22 and Caddy (automatic HTTPS), checks your settings again, starts Nivida as a service, sets up the nightly backup, and prints your **admin password once** — save it. Safe to run again.
+
+## 5. Launch-day checks (30 minutes)
+
+1. Open `https://your-domain/login`, log in as admin → `/admin` shows the overview.
+2. In a private window, **sign up a test firm** (your own email). You get the 30-day trial.
+3. Add a client with **your own mobile number**, click *Send consent link*, open the link on your phone, get the **SMS OTP**, confirm. (This proves SMS works.)
+4. Add two documents (one with an expiry date), upload a real GeM bid PDF, click **Check all clients**, open the client and the **report** (try Hindi and Gujarati).
+5. Use *Forgot password* to confirm email works.
+6. Choose a plan on `/billing`; pay the invoice (or mark it paid in `/admin/invoices`). If Razorpay is on, pay ₹1-level test with a test plan price first.
+7. On the server: `sudo -u nivida NIVIDA_DATA_DIR=/opt/nivida/data node /opt/nivida/scripts/backup.js` — it prints the backup file and *integrity ok*.
+
+## 6. Running it
+
+- **Logs:** `journalctl -u nivida -f`
+- **Backups:** nightly at 02:30 IST in `/opt/nivida/data/backups` (database + files, newest 14). **Copy them off the server** daily (e.g. `rclone sync /opt/nivida/data/backups remote:nivida-backups`).
+- **Restore:** `sudo systemctl stop nivida`, copy a backup `.db` over `/opt/nivida/data/nivida.db`, untar the matching `-files.tar.gz` into `/opt/nivida/data/files`, `sudo chown -R nivida:nivida /opt/nivida/data`, `sudo systemctl start nivida`.
+- **Updates:** `npm run release` on your laptop, upload, unpack to `~/nivida-release`, then `sudo bash deploy/update.sh` (backs up first, rolls back automatically if the new version fails).
+- **Accuracy:** `npm run backtest` re-runs the reader against the labelled public bids (see `docs/accuracy.md`). Read `/admin/feedback` weekly — every "missed requirement" report is a rule to add.
+
+## 7. Things only you can do (legal and commercial)
+
+- [ ] Have a lawyer read `/terms` and `/privacy` (drafted for the DPDP Act 2023, IT Rules 2021 and the Competition Act warning on same-bid conflicts).
+- [ ] Ask your CA to confirm the SAC code (`OPERATOR_SAC`, default 998314) and GST treatment of the subscription; register for GST when required.
+- [ ] Check the current GeM General Terms for the buyer's payment window after CRAC (Nivida uses the bid's own "Payment Timelines" when stated, else `DEFAULT_PAYMENT_DAYS=10`).
+- [ ] Do not use "GeM" or the GeM logo in your brand, ads or domain (the panel's legal reviewer flagged this). Nivida describes itself as independent.
+- [ ] **Accuracy gate before charging** (panel rule: ≥95% of bid-specific requirements surfaced on ≥50 unseen bids; latest clean result 88.8%, see `docs/accuracy-history.md`):
+  1. set `AI_ATC_ENABLED=1` and an Anthropic API key, so a second reader checks every bid's ATC;
+  2. with one consultant, compare Nivida's checklist against their own reading for ~10 real bids;
+  3. clean round 4: GeM no longer serves bid PDFs to scripts, so download ~55 recent bids by hand into `~/nivida-corpus/fresh3/raw/` and follow the steps in `docs/accuracy-history.md`.
+- [ ] First customers: call 10 GeM consultants who file bids for 10+ clients (they list themselves on Google, IndiaMART and Justdial). Offer the 30-day trial and onboarding help. The panel's test for this business: **will 10 consultants pay ₹2,999/month after the trial?**

@@ -1,0 +1,38 @@
+# Test the whole app and build the release tarball on every push to main and every pull request.
+# Tests run in-process (no ports, no network): node:sqlite on a throwaway data dir per run (test/env.js).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Tests
+        run: npm test
+
+      # Builds release/nivida-<stamp>.tar.gz and fails if it would ship data or secrets.
+      - name: Release tarball
+        run: npm run release
+        env:
+          NIVIDA_RELEASE_DIR: ${{ runner.temp }}/release

@@ -1,0 +1,25 @@
+# systemd unit (installed by deploy/setup.sh): /etc/systemd/system/nivida.service
+[Unit]
+Description=Nivida bid desk
+After=network.target
+
+[Service]
+Type=simple
+User=nivida
+Group=nivida
+WorkingDirectory=/opt/nivida
+EnvironmentFile=/etc/nivida.env
+Environment=NIVIDA_DATA_DIR=/opt/nivida/data
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning src/server.js
+Restart=always
+RestartSec=3
+# Exit code 78 = settings missing or invalid: do not restart-loop; fix /etc/nivida.env (journalctl -u nivida says what).
+RestartPreventExitStatus=78
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/nivida/data
+
+[Install]
+WantedBy=multi-user.target

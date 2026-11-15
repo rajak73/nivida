@@ -1,0 +1,25 @@
+{
+  "name": "nivida",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nivida: the bid desk for government-tender consultants in India \u2014 client document vault, bid checklist with page citations, corrigendum re-checks, deadlines, post-award tracking and client billing.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.3.0",
+    "pdfjs-dist": "6.4.299"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "demo": "NIVIDA_DEMO=1 node --disable-warning=ExperimentalWarning scripts/seed.js && NIVIDA_DEMO=1 node --disable-warning=ExperimentalWarning src/server.js",
+    "seed": "NIVIDA_DEMO=1 node --disable-warning=ExperimentalWarning scripts/seed.js",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=4 test/*.test.js",
+    "backtest": "node --disable-warning=ExperimentalWarning scripts/backtest.js",
+    "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js",
+    "backup": "node --disable-warning=ExperimentalWarning scripts/backup.js",
+    "release": "node --disable-warning=ExperimentalWarning scripts/release.js",
+    "preflight": "node --disable-warning=ExperimentalWarning scripts/preflight.js"
+  }
+}

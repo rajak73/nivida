@@ -1,0 +1,299 @@
+import { html, raw, form, field, input, select, textarea, button, linkBtn, table, badge, card, pageHead, notice, tabs, fmtDate, fmtDateTime, dueText, inr, tr, cite, srOnly, isPast } from './ui.js';
+import { STAGES } from '../services/bids.js';
+import { VERDICT_LABEL } from '../services/checks.js';
+import { FIELD_NAMES } from '../extract/diff.js';
+
+const GROUPS = {
+  eligibility: 'Eligibility',
+  documents: 'Documents',
+  emd: 'EMD',
+  prepare: 'Prepare for this bid',
+  actions: 'Actions and dates',
+  review: 'Read and decide',
+  info: 'Good to know',
+  conditions: 'Contract conditions',
+};
+const GROUP_ORDER = Object.keys(GROUPS);
+
+export function list(ctx, { bids, status, q }) {
+  const rows = bids.map((b) => [
+    html`<a href="/bids/${b.id}"><strong>${b.bid_number || `Bid #${b.id}`}</strong></a><div class="muted small">${(b.title || '').slice(0, 90)}</div>`,
+    b.buyer || '—',
+    dueText(b.bid_end_at),
+    b.client_count
+      ? html`${b.go_count ? badge(ctx, 'go', `${b.go_count} ${tr(ctx, 'Go')}`) : ''} ${b.check_count ? badge(ctx, 'check', `${b.check_count} ${tr(ctx, 'Check')}`) : ''} ${b.nogo_count ? badge(ctx, 'no_go', `${b.nogo_count} ${tr(ctx, 'No-go')}`) : ''}`
+      : html`<a href="/bids/${b.id}" class="small">${tr(ctx, 'Check all clients')}</a>`,
+  ]);
+  const empty = q
+    ? html`No bid matches “${q}”.`
+    : status === 'open'
+      ? html`No open bids. <a href="/bids/new">Upload a bid PDF</a> you downloaded from GeM to check your clients against it.`
+      : status === 'closed'
+        ? 'No closed bids yet. Bids move here when you set their status to Closed.'
+        : 'No archived bids.';
+  return html`${pageHead(tr(ctx, 'Bids'), { actions: linkBtn('/bids/new', tr(ctx, 'Upload a bid')) })}
+  ${tabs(
+    [
+      ['open', tr(ctx, 'Open'), '/bids'],
+      ['closed', tr(ctx, 'Closed'), '/bids?status=closed'],
+      ['archived', tr(ctx, 'Archived'), '/bids?status=archived'],
+    ],
+    status,
+  )}
+  <form method="get" action="/bids" class="searchbar"><input type="hidden" name="status" value="${status}"><input type="search" name="q" value="${q}" placeholder="Bid number, item or buyer" aria-label="Search bids"><button class="btn ghost" type="submit">${tr(ctx, 'Search')}</button></form>
+  ${table([tr(ctx, 'Bid number'), tr(ctx, 'Buyer'), tr(ctx, 'Bid closes'), tr(ctx, 'Clients')], rows, { empty })}`;
+}
+
+export function uploadPage(ctx, { usage, error = null }) {
+  return html`${pageHead(tr(ctx, 'Upload a bid'), { back: ['/bids', tr(ctx, 'Bids')], sub: 'Upload the bid document PDF you downloaded from GeM. If you upload a newer version of a bid you already have, Nivida treats it as a corrigendum and shows what changed.' })}
+  ${error ? notice(error, 'error') : ''}
+  ${card(
+    null,
+    form(
+      ctx,
+      '/bids/new',
+      html`${field('Bid document (PDF)', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The "Bid Document" PDF from the bid page on GeM, up to 20 MB. Scanned (photographed) PDFs cannot be read. Upload the buyer\'s ATC and other attached files on the bid page afterwards.' })}
+      ${button('Read this bid', { cls: 'btn big' })}
+      <p class="muted small">${usage.plan === 'trial' ? `Free trial: ${usage.used} of ${usage.included} analyses used.` : `This month: ${usage.used} of ${usage.included} analyses used${usage.overage ? `, ${usage.overage} extra at ${inr(usage.overagePaise)} each` : ''}.`} Corrigenda and attachments are free.</p>`,
+      { multipart: true },
+    ),
+  )}`;
+}
+
+export function requirementList(ctx, reqs, { showConditions = false } = {}) {
+  const groups = GROUP_ORDER.filter((g) => g !== 'conditions' || showConditions)
+    .map((g) => [g, reqs.filter((r) => r.group === g)])
+    .filter(([, items]) => items.length);
+  return html`${groups.length && !showConditions ? html`<p class="legend small muted"><span class="must" aria-hidden="true">●</span> ${tr(ctx, 'Mandatory')} · <span class="opt" aria-hidden="true">○</span> ${tr(ctx, 'Optional')} or for information · Tap a page reference to read the clause.</p>` : ''}${groups.map(
+    ([g, items]) => html`<section class="req-group" id="group-${g}"><h3>${GROUPS[g]} <span class="muted">(${items.length})</span></h3>
+    <ul class="reqs">${items.map(
+      (r) => html`<li class="req">
+        <div class="req-title">${r.mandatory ? html`<span class="must" title="Mandatory" aria-hidden="true">●</span>${srOnly('Mandatory: ')}` : html`<span class="opt" title="Optional or informational" aria-hidden="true">○</span>${srOnly('Optional: ')}`} ${r.title}${r.confidence === 'low' ? html` <span class="badge warn" title="Nivida is not sure it read this clause correctly">Verify</span>` : ''}${r.source === 'ai' ? html` <span class="badge muted" title="Read by the AI pass">AI</span>` : ''}</div>
+        ${r.detail ? html`<div class="req-detail">${r.detail}</div>` : ''}
+        ${citeBlock(r.cites)}
+      </li>`,
+    )}</ul></section>`,
+  )}`;
+}
+
+/** Page and clause references; tapping them shows the quoted clause text. */
+function citeBlock(cites = []) {
+  if (!cites.length) return '';
+  return html`<details class="cites"><summary>${cites.map((c, i) => html`${i ? ' · ' : ''}${cite(c)}`)}</summary>${cites.map((c) => html`<blockquote><span class="cite-ref">p.${c.page} · ${c.ref}</span>${c.quote}</blockquote>`)}</details>`;
+}
+
+function summaryFields(parsed) {
+  const f = parsed.fields || {};
+  const keys = ['bid_end', 'bid_open', 'offer_validity', 'item_category', 'total_quantity', 'contract_period', 'estimated_value', 'bidder_turnover', 'oem_turnover', 'experience_years', 'past_performance', 'mse_relaxation', 'startup_relaxation', 'emd_amount', 'epbg_percent', 'mii_compliance', 'mse_purchase_preference', 'ra_enabled', 'bid_type', 'evaluation_method', 'payment_timelines', 'inspection_required'];
+  return html`<dl class="facts">${keys
+    .filter((k) => f[k]?.value)
+    .map((k) => html`<div><dt>${FIELD_NAMES[k] || label(k)}</dt><dd>${factValue(k, f[k].value)} <span class="cite">p.${f[k].page}</span></dd></div>`)}</dl>`;
+}
+
+const label = (k) => k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' ');
+/** Bid PDFs print amounts as bare rupees ("1482134") and units as "Lakh (s)"; show them the way consultants write them. */
+function factValue(k, v) {
+  const s = String(v).slice(0, 220);
+  if (['emd_amount', 'estimated_value'].includes(k) && /^\d{1,13}(\.\d+)?$/.test(s.trim())) return inr(Math.round(Number(s) * 100));
+  if (k === 'past_performance' && /^\d{1,3}$/.test(s.trim())) return `${s.trim()}% of the bid quantity`;
+  return s.replace(/\s*\((s|S)\)/g, 's').replace(/Lakhs/g, 'lakh').replace(/Years/g, 'years').replace(/Year\b/g, 'year');
+}
+
+/** The four facts a consultant reads first, shown above everything else (also on a phone). */
+function glance(ctx, bid, parsed) {
+  const f = parsed.fields || {};
+  const item = (k, l, v) => (v ? html`<div class="glance-item"><dt>${l}</dt><dd>${v}</dd></div>` : '');
+  return html`<dl class="glance">
+    ${item('end', tr(ctx, 'Bid closes'), bid.bid_end_at ? dueText(bid.bid_end_at) : f.bid_end?.value || '—')}
+    ${item('emd', 'EMD', f.emd_amount?.value ? factValue('emd_amount', f.emd_amount.value) : /^no/i.test(f.emd_required?.value || '') ? 'Not required' : '')}
+    ${item('turnover', 'Minimum turnover', f.bidder_turnover?.value ? factValue('bidder_turnover', f.bidder_turnover.value) : '')}
+    ${item('experience', 'Experience', f.experience_years?.value ? factValue('experience_years', f.experience_years.value) : '')}
+    ${item('ra', 'Reverse auction', f.ra_enabled?.value ? factValue('ra_enabled', f.ra_enabled.value) : '')}
+  </dl>`;
+}
+
+function clientGap(ctx, c) {
+  const ch = c.check;
+  if (!ch) return html`<span class="muted small">—</span>`;
+  if (ch.missing?.length)
+    return html`<span class="small"><strong class="tone-bad">${ch.missing.length} missing:</strong> ${ch.missing.slice(0, 3).join('; ')}${ch.missing.length > 3 ? ` +${ch.missing.length - 3} more` : ''}</span>`;
+  if (ch.counts?.review) return html`<span class="small">${ch.counts.review} to read and confirm</span>`;
+  if (ch.todo?.length) return html`<span class="small">${ch.todo.length} to prepare</span>`;
+  return html`<span class="muted small">Nothing missing</span>`;
+}
+
+export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, versions, attachments }) {
+  const parsed = doc.parsed;
+  const base = `/bids/${bid.id}`;
+  const onBid = new Set(clients.map((c) => c.client_id));
+  const addable = allClients.filter((c) => !onBid.has(c.id));
+  const latest = versions[versions.length - 1];
+  const clientRows = clients.map((c) => [
+    html`<a href="${base}/clients/${c.id}"><strong>${c.legal_name}</strong></a>`,
+    c.verdict ? badge(ctx, c.verdict, tr(ctx, VERDICT_LABEL[c.verdict])) : '—',
+    clientGap(ctx, c),
+    STAGES[c.stage],
+    c.checked_version !== bid.current_version ? badge(ctx, 'todo', tr(ctx, 'Re-check')) : '',
+  ]);
+  const closedButOpen = bid.status === 'open' && isPast(bid.bid_end_at);
+  const clientsBody = !allClients.length
+    ? html`<p class="empty">You have no clients yet. <a href="/clients/new">Add a seller client</a>, then come back and check them against this bid.</p>`
+    : html`${table([tr(ctx, 'Client'), tr(ctx, 'Verdict'), tr(ctx, 'Missing'), tr(ctx, 'Stage'), ''], clientRows, { empty: html`No clients checked yet. Press “${tr(ctx, 'Check all clients')}” to check every active client against this bid in one go.` })}
+        <div class="row-actions">
+          ${form(ctx, `${base}/check-all`, button(tr(ctx, 'Check all clients'), { cls: clients.length ? 'btn ghost' : 'btn' }), { cls: 'inline' })}
+          ${addable.length ? html`<details class="add-box"><summary>${tr(ctx, 'Add clients')}</summary>${form(ctx, `${base}/clients`, html`${field('Choose clients', select('client_ids', addable.map((c) => [c.id, c.legal_name]), [], { multiple: true, size: Math.min(8, addable.length) }), { hint: 'On a computer, hold Ctrl (⌘ on a Mac) to choose several.' })}${button(tr(ctx, 'Check these clients'), { cls: 'btn small' })}`)}</details>` : ''}
+        </div>`;
+  return html`${pageHead(bid.bid_number || `Bid #${bid.id}`, {
+    back: ['/bids', tr(ctx, 'Bids')],
+    sub: html`${bid.title || ''}${bid.buyer ? html` · ${bid.buyer}` : ''}${bid.status !== 'open' ? html` · <span class="badge muted">${tr(ctx, bid.status === 'closed' ? 'Closed' : 'Archived')}</span>` : ''}`,
+    actions: html`${linkBtn(`${base}/source`, tr(ctx, 'Open PDF'), 'btn ghost')}`,
+  })}
+  ${glance(ctx, bid, parsed)}
+  ${notice(html`<strong>${tr(ctx, 'Verify before you submit')}.</strong> Nivida reads the bid automatically. Every item is cited to its page and clause — check the official document, attachments and any corrigendum before submitting.`, 'info')}
+  ${closedButOpen ? notice(html`This bid closed on ${fmtDateTime(bid.bid_end_at)}. Record each client's stage (submitted, won, lost), then ${form(ctx, `${base}/status`, html`<input type="hidden" name="status" value="closed">${button('move it to Closed', { cls: 'linklike' })}`, { cls: 'inline' })} so it leaves your open list.`, 'warn') : ''}
+  ${(parsed.warnings || []).map((w) => notice(html`${w}${/attach|separate file/i.test(w) ? html` <a href="#attachments">Upload attachments</a>` : ''}`, 'warn'))}
+  ${
+    conflict.conflict
+      ? notice(
+          html`<strong>${conflict.clients.length} of your clients are on this bid</strong> (${conflict.clients.map((c) => c.legal_name).join(', ')}). They compete with each other: keep their prices and strategy separate and do not coordinate bids (Competition Act, 2002, s.3).
+          ${conflict.ack ? html`<span class="muted small">Acknowledged by ${conflict.ack.user_name} on ${fmtDate(conflict.ack.created_at)}.</span>` : form(ctx, `${base}/conflict-ack`, button('I understand', { cls: 'btn small' }), { cls: 'inline' })}`,
+          'warn',
+        )
+      : ''
+  }
+  <div class="grid-side">
+    <div>
+      ${card(`${tr(ctx, 'Clients on this bid')} (${clients.length})`, clientsBody)}
+      ${card(`${tr(ctx, 'Requirements')} (${reqs.filter((r) => r.group !== 'conditions').length})`, requirementList(ctx, reqs), {
+        actions: html`<a href="${base}?conditions=1#group-conditions" class="small">Show contract conditions</a>`,
+      })}
+    </div>
+    <aside aria-label="Bid details and files">
+      ${card(tr(ctx, 'Key facts'), summaryFields(parsed))}
+      ${card(
+        tr(ctx, 'Versions'),
+        html`<ol class="versions">${versions.map((v) => html`<li>v${v.version_no} · ${fmtDate(v.created_at)}${v.changes ? html` · <a href="${base}/versions/${v.version_no}">${JSON.parse(v.changes).total} change(s)</a>` : ' · original'}</li>`)}</ol>
+        ${latest?.changes ? html`<p class="small"><a href="${base}/versions/${latest.version_no}">${tr(ctx, 'What changed')} in v${latest.version_no} →</a></p>` : ''}
+        ${form(ctx, `${base}/versions`, html`${field('Amended bid PDF (corrigendum)', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'Free. You see what changed and every client is re-checked.' })}${button(tr(ctx, 'Upload corrigendum'), { cls: 'btn small' })}`, { multipart: true })}`,
+      )}
+      ${card(
+        tr(ctx, 'Attachments'),
+        html`${parsed.attachments?.length ? html`<p class="small">The bid refers to: ${parsed.attachments.join(', ')}</p>` : ''}
+        ${attachments.length ? html`<ul class="plain">${attachments.map((a) => html`<li>${a.label} <span class="muted small">(${a.pages} pages${a.parsed.scanned ? ', scanned — check by hand' : ''})</span></li>`)}</ul>` : ''}
+        ${form(ctx, `${base}/attachments`, html`${field('Attachment PDF', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The buyer\'s ATC, scope of work or specification file. Free.' })}${field('Label', input('label', '', { max: 120, placeholder: 'e.g. Buyer ATC document' }))}${button(tr(ctx, 'Upload attachment'), { cls: 'btn small' })}`, { multipart: true })}`,
+        { id: 'attachments' },
+      )}
+      ${card(
+        tr(ctx, 'Something wrong?'),
+        form(
+          ctx,
+          `${base}/feedback`,
+          html`${field('What is wrong', select('kind', [['missed', 'A requirement was missed'], ['wrong', 'A requirement is wrong'], ['other', 'Something else']], 'missed'))}${field('Details', textarea('note', '', { rows: 2, max: 1000, placeholder: 'e.g. ATC 4 asks for a NSIC certificate' }))}${button(tr(ctx, 'Send report'), { cls: 'btn small ghost' })}`,
+        ),
+      )}
+      ${card(
+        tr(ctx, 'Bid status'),
+        html`${form(ctx, `${base}/status`, html`${field(tr(ctx, 'Status'), select('status', [['open', tr(ctx, 'Open')], ['closed', tr(ctx, 'Closed')], ['archived', tr(ctx, 'Archived')]], bid.status), { hint: 'Closed and archived bids leave the open list and the dashboard.' })}${button(tr(ctx, 'Save'), { cls: 'btn small ghost' })}`)}`,
+      )}
+    </aside>
+  </div>`;
+}
+
+const SECTIONS = [
+  ['missing', 'Missing or expired', ['missing', 'expired'], 'bad'],
+  ['read', 'Read and confirm', ['review'], 'warn'],
+  ['prepare', 'Prepare for this bid', ['todo'], 'warn'],
+  ['ok', 'Already in place', ['met', 'exempt', 'na'], 'ok'],
+  ['info', 'Good to know', ['info'], 'muted'],
+];
+const REPORT_LANG = { en: 'English', hi: 'हिन्दी', gu: 'ગુજરાતી' };
+
+export function clientCheck(ctx, { bid, bc, client, documents, check, consentPrices }) {
+  const base = `/bids/${bid.id}/clients/${bc.id}`;
+  const items = check.items.filter((i) => i.group !== 'conditions');
+  const docOptions = [['', 'No document'], ...documents.map((d) => [d.id, `${d.title}${d.expires_on ? ` (until ${d.expires_on})` : ''}`])];
+  // Mandatory items first; only mandatory missing items block the bid, so they are what the count says.
+  const sections = SECTIONS.map(([id, title, statuses, tone]) => {
+    const list = items.filter((i) => statuses.includes(i.status)).sort((a, b) => Number(b.mandatory) - Number(a.mandatory));
+    const must = list.filter((i) => i.mandatory).length;
+    const count = id === 'missing' && must !== list.length ? `${must} + ${list.length - must} ${tr(ctx, 'Optional').toLowerCase()}` : String(list.length);
+    const optionalOnly = id === 'missing' && !must;
+    return { id, title, tone: optionalOnly ? 'muted' : tone, items: list, count, chip: id === 'missing' && must ? must : list.length };
+  }).filter((x) => x.items.length);
+  const item = (i) => html`<li class="check-item s-${i.status}">
+          <div class="check-head">${badge(ctx, i.status)} <strong>${i.title}</strong>${i.mandatory ? '' : html` <span class="muted small">(${tr(ctx, 'Optional').toLowerCase()})</span>`}</div>
+          ${i.reason && i.reason !== `Not in the vault: ${i.title}.` ? html`<div class="small">${i.reason}</div>` : ''}
+          ${i.detail ? html`<div class="muted small">${i.detail}</div>` : ''}
+          ${i.docs?.length ? html`<div class="small">Using: ${i.docs.map((d, k) => html`${k ? ', ' : ''}<a href="/documents/${d.id}/file" target="_blank" rel="noopener">${d.title}</a>${d.expires_on ? ` (until ${fmtDate(d.expires_on)})` : ''}`)}</div>` : ''}
+          ${citeBlock(i.cites)}
+          <details class="override"><summary>${i.override ? tr(ctx, 'Change your override') : tr(ctx, 'Override: mark it yourself')}</summary>${form(
+            ctx,
+            `${base}/override`,
+            html`<input type="hidden" name="req_key" value="${i.key}">${select('status', [['met', tr(ctx, 'Met')], ['missing', tr(ctx, 'Missing')], ['na', tr(ctx, 'Not applicable')], ...(i.override ? [['clear', 'Remove override']] : [])], i.override?.status || 'met', { label: `Mark “${i.title}” as` })}
+            ${select('document_id', docOptions, '', { label: 'Document that covers it' })}${input('note', i.override?.note || '', { max: 300, placeholder: 'Why (shown in the audit log)', label: 'Why' })}${button(tr(ctx, 'Save'), { cls: 'btn small ghost' })}`,
+          )}</details>
+        </li>`;
+  return html`${pageHead(client.legal_name, {
+    back: [`/bids/${bid.id}`, bid.bid_number || `Bid #${bid.id}`],
+    sub: html`${badge(ctx, check.verdict, tr(ctx, VERDICT_LABEL[check.verdict]))} checked against v${bc.checked_version} on ${fmtDateTime(bc.checked_at)} · ${tr(ctx, 'Bid closes')} ${dueText(bid.bid_end_at)}`,
+    actions: html`${linkBtn(`${base}/report`, `${tr(ctx, 'Client report')} (${REPORT_LANG[client.lang] || client.lang})`, 'btn')}${linkBtn(`/clients/${client.id}?tab=documents`, tr(ctx, 'Client documents'), 'btn ghost')}`,
+  })}
+  <nav class="check-summary" aria-label="Checklist summary">${sections.map((x) => html`<a href="#${x.id}" class="sum-chip ${x.tone}"><strong>${x.chip}</strong> ${tr(ctx, x.title)}</a>`)}</nav>
+  ${check.missing.length ? notice(html`<strong>${check.missing.length} required ${check.missing.length === 1 ? 'item is' : 'items are'} missing or expired</strong>, so this client cannot bid yet. Add them in the <a href="/clients/${client.id}?tab=documents">client's documents</a> (the check runs again by itself), or mark an item yourself with “${tr(ctx, 'Override')}” if you have it outside Nivida.`, 'error') : check.verdict === 'go' ? notice(html`<strong>Nothing required is missing.</strong> Prepare the items under “${tr(ctx, 'Prepare for this bid')}” and send the client their report.`, 'ok') : ''}
+  <div class="grid-side">
+    <div>${card(
+      tr(ctx, 'Checklist'),
+      html`${sections.map((x) => html`<section class="check-group" id="${x.id}"><h3>${tr(ctx, x.title)} <span class="muted">(${x.count})</span></h3><ul class="checks">${x.items.map(item)}</ul></section>`)}`,
+    )}</div>
+    <aside aria-label="Stage and result">
+      ${card(
+        tr(ctx, 'Stage'),
+        form(ctx, `${base}/stage`, html`${select('stage', STAGES, bc.stage, { label: tr(ctx, 'Stage') })}${button(tr(ctx, 'Save'), { cls: 'btn small' })}${bc.stage === 'tech_rejected' && bc.rejected_at ? html`<p class="small">Representation window closes ${fmtDateTime(new Date(new Date(bc.rejected_at).getTime() + 48 * 3600000).toISOString())}.</p>` : ''}`),
+      )}
+      ${card(
+        tr(ctx, 'Result'),
+        form(
+          ctx,
+          `${base}/result`,
+          html`<p class="muted small">Fill in after the bid opens.</p>${field('Rank (1 = L1)', input('rank', bc.result_rank ?? '', { type: 'number', min: 1, max: 999, inputmode: 'numeric' }))}
+          ${consentPrices ? html`${field('L1 price (₹)', input('l1', bc.l1_price_paise != null ? String(bc.l1_price_paise / 100) : '', { inputmode: 'decimal' }))}${field('Our price (₹)', input('own', bc.own_price_paise != null ? String(bc.own_price_paise / 100) : '', { inputmode: 'decimal' }))}` : html`<p class="muted small">Prices are stored only after the seller allows price memory in their consent.</p>`}
+          ${field('Note', input('note', bc.result_note || '', { max: 300 }))}${button(tr(ctx, 'Save'), { cls: 'btn small' })}`,
+        ),
+      )}
+      ${bc.stage === 'won' ? card('Won the order?', html`<p class="small">Track delivery, CRAC and payment.</p>${linkBtn(`/contracts/new?bid_client=${bc.id}`, tr(ctx, 'Add contract'), 'btn small')}`) : ''}
+      ${card('', form(ctx, `${base}/remove`, button('Remove from this bid', { cls: 'btn small ghost danger' }), { confirm: 'Remove this client from the bid?' }))}
+    </aside>
+  </div>`;
+}
+
+/** Shows only the words that changed in a long clause, with a little context around them. */
+function wordDiff(from, to) {
+  const A = String(from || '').split(/(\s+)/);
+  const B = String(to || '').split(/(\s+)/);
+  let i = 0;
+  while (i < A.length && i < B.length && A[i] === B[i]) i++;
+  let j = 0;
+  while (j < A.length - i && j < B.length - i && A[A.length - 1 - j] === B[B.length - 1 - j]) j++;
+  const pre = A.slice(0, i).join('');
+  const del = A.slice(i, A.length - j).join('');
+  const ins = B.slice(i, B.length - j).join('');
+  const post = A.slice(A.length - j).join('');
+  const head = pre.length > 160 ? `…${pre.slice(-140)}` : pre;
+  const tail = post.length > 160 ? `${post.slice(0, 140)}…` : post;
+  return html`${head}${del.trim() ? html`<del>${del}</del>` : ''}${ins.trim() ? html`<ins>${ins}</ins>` : ''}${tail}`;
+}
+
+export function versionDiff(ctx, { bid, version, diff }) {
+  return html`${pageHead(`${tr(ctx, 'What changed')} in v${version.version_no}`, {
+    back: [`/bids/${bid.id}`, bid.bid_number],
+    sub: `Uploaded ${fmtDateTime(version.created_at)}. Every client on this bid was re-checked.`,
+    actions: html`${linkBtn(`/bids/${bid.id}`, `${tr(ctx, 'Clients on this bid')} →`, 'btn')}${linkBtn(`/bids/${bid.id}/source`, tr(ctx, 'Open PDF'), 'btn ghost')}`,
+  })}
+  ${diff.total ? notice(html`<del>Struck out</del> = removed, <ins>underlined</ins> = added. Read each change in the corrigendum PDF before you advise your clients.`, 'info') : notice('No differences in the fields and clauses Nivida reads. Read the corrigendum yourself to be sure.', 'warn')}
+  ${diff.fields.length ? card('Bid details', table(['Field', 'Before', 'Now', 'Page'], diff.fields.map((f) => [f.label, html`<del>${f.from}</del>`, html`<ins>${f.to}</ins>`, f.page ? `p.${f.page}` : '']))) : ''}
+  ${diff.requirements.added.length || diff.requirements.removed.length ? card('Requirements', html`${diff.requirements.added.map((r) => html`<p><ins>New: ${r.title}</ins></p>`)}${diff.requirements.removed.map((r) => html`<p><del>Removed: ${r.title}</del></p>`)}`) : ''}
+  ${diff.atc.added.length ? card(`New ATC clauses (${diff.atc.added.length})`, html`<ul class="diff-list">${diff.atc.added.map((c) => html`<li><span class="cite">p.${c.page} · ATC ${c.no} ${c.category ? `(${c.category})` : ''}</span><br><ins>${c.text}</ins></li>`)}</ul>`) : ''}
+  ${diff.atc.changed.length ? card(`Changed ATC clauses (${diff.atc.changed.length})`, html`<ul class="diff-list">${diff.atc.changed.map((c) => html`<li><span class="cite">p.${c.page} · ATC ${c.no}</span><br>${wordDiff(c.from, c.to)}<details class="cites"><summary>Full old and new text</summary><blockquote><span class="cite-ref">Before</span>${c.from}</blockquote><blockquote><span class="cite-ref">Now</span>${c.to}</blockquote></details></li>`)}</ul>`) : ''}
+  ${diff.atc.removed.length ? card(`Removed ATC clauses (${diff.atc.removed.length})`, html`<ul class="diff-list">${diff.atc.removed.map((c) => html`<li><del>${c.text}</del></li>`)}</ul>`) : ''}
+  ${diff.attachmentsAdded.length ? card('New attachments referred to', html`<p>${diff.attachmentsAdded.join(', ')}</p><p class="small"><a href="/bids/${bid.id}#attachments">Upload them on the bid page</a> so they are checked too.</p>`) : ''}`;
+}

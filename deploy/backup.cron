@@ -1,0 +1,3 @@
+# Nightly backup at 02:30 IST (server clock Asia/Kolkata). Keeps the newest 14 on the server.
+# Also copy /opt/nivida/data/backups off the machine (rclone to cloud storage) — see GO-LIVE.md.
+30 2 * * * nivida cd /opt/nivida && NIVIDA_DATA_DIR=/opt/nivida/data /usr/bin/node --disable-warning=ExperimentalWarning scripts/backup.js >> /opt/nivida/data/backup.log 2>&1

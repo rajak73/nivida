@@ -1,0 +1,47 @@
+# Nivida — the bid desk for government-tender consultants
+
+**Nivida** (निविदा, "tender") lets a GeM / government-tender consultant run their whole practice in one place:
+
+- **Client vault** — each seller's GST, Udyam, ISO, OEM authorisations, turnover and experience, with expiry alerts and CSV import. Sellers give consent by **OTP on their own phone** (DPDP Act); withdrawing vault consent deletes their files.
+- **One bid upload checks every client** — Nivida reads the GeM bid PDF (both the 2024 and 2026 layouts), including the buyer-added terms (ATC), and gives each client **Go / Check / No-go** with a "missing" list. **Every item is cited to its page and clause.**
+- **Corrigenda** — upload the amended bid: see exactly what changed; every client is re-checked.
+- **Deadlines** — bid end/opening, pre-bid, the 4-day ATC objection window, hard-copy delivery, the 48-hour window after a technical rejection, document expiry, contract dates; reminders by email (and WhatsApp for people who opted in).
+- **White-label client reports** in English, Hindi and Gujarati, printable and shareable on WhatsApp.
+- **After winning** — contracts, CRAC, invoice, the buyer's payment deadline, ageing, and a GeM-incident / CPGRAMS complaint draft.
+- **Billing your clients** — GST invoices with your own UPI QR (money goes straight to you).
+- **Plans and metering**, admin console, extraction-feedback queue.
+
+What it never does: ask for or store portal passwords/OTPs, scrape the portal, or claim to replace reading the official document.
+
+## Quick start (local demo)
+
+```bash
+export PATH=$HOME/.nvm/versions/node/v22.23.1/bin:$PATH   # Node 22.13+
+npm ci
+npm run demo        # seeds data/demo.db with a demo firm, 4 sellers and 4 real public GeM bids
+# open http://localhost:3000/login  —  demo@nivida.test / nivida-demo-2026
+```
+
+## Tests and accuracy
+
+```bash
+npm test            # in-process HTTP + unit tests (no ports, no network)
+npm run backtest    # reader accuracy against independently labelled public bids (~/nivida-corpus/holdout)
+```
+
+`docs/accuracy.md` has the latest back-test report (read its first note: which numbers are held-out and which are development scores).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/extract/` | PDF text (pdf.js geometry), GeM parser, requirement rules, generic attachment reader, corrigendum diff, optional AI pass |
+| `src/services/` | accounts, clients, consent, vault, bids, checks, deadlines, outbox, plans, billing, awards, client billing, jobs |
+| `src/routes/`, `src/app.js` | HTTP routes |
+| `src/views/` | server-rendered HTML (strict CSP: no inline scripts or styles) |
+| `src/web/` | tiny framework: router, sessions, CSRF, flash, i18n |
+| `scripts/` | seed, backtest, backup, release, preflight, create-admin |
+| `deploy/` | systemd unit, Caddy template, env example, one-command setup and update |
+| `GO-LIVE.md` | the founder's launch guide |
+
+Stack: Node 22, `node:sqlite`, server-rendered HTML. Runtime dependencies: `pdfjs-dist` (PDF text) and `@anthropic-ai/sdk` (only used when `AI_ATC_ENABLED=1`).
