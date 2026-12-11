@@ -47,7 +47,7 @@ async function setup({ now = NOW, overrides = {}, email = 'owner@shahgem.in', fi
 }
 
 async function invoice(b, db, clientId, lines = [['Bid preparation fee', '10000.50'], ['Document vault upkeep (Nov)', '2,500']], extra = {}) {
-  const res = await b.post('/invoices/new', { client_id: clientId, description: lines.map((l) => l[0]), amount: lines.map((l) => l[1]), bid_id: lines.map((l) => l[2] || ''), ...extra });
+  const res = await b.post('/invoices/new', { client_id: clientId, 'description[]': lines.map((l) => l[0]), 'amount[]': lines.map((l) => l[1]), 'bid_id[]': lines.map((l) => l[2] || ''), ...extra });
   assert.match(res.text, /Invoice .+ created/, res.text.match(/role="alert">[^<]*/)?.[0]);
   return { res, inv: db.prepare('SELECT * FROM firm_invoices ORDER BY id DESC').get() };
 }
@@ -104,17 +104,17 @@ test('GST maths: CGST + SGST inside the state, IGST across states, and the issue
   const nostate = await client(b, db, { legal_name: 'Unknown State Traders' });
   let res4 = await b.get(`/invoices/new?client=${nostate}`);
   assert.match(res4.text, /Set the state \(or GSTIN\) of Unknown State Traders/);
-  res4 = await b.post('/invoices/new', { client_id: nostate, description: ['Fee'], amount: ['1000'], bid_id: [''] });
+  res4 = await b.post('/invoices/new', { client_id: nostate, 'description[]': ['Fee'], 'amount[]': ['1000'], 'bid_id[]': [''] });
   assert.equal(res4.status, 400);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM firm_invoices').get().n, 3);
 
   // Line validation keeps what was typed.
-  res4 = await b.post('/invoices/new', { client_id: guj, description: ['Fee', ''], amount: ['', '200'], bid_id: ['', ''] });
+  res4 = await b.post('/invoices/new', { client_id: guj, 'description[]': ['Fee', ''], 'amount[]': ['', '200'], 'bid_id[]': ['', ''] });
   assert.equal(res4.status, 400);
   assert.match(res4.text, /Line 1: enter both a description and an amount/);
-  res4 = await b.post('/invoices/new', { client_id: guj, description: ['Fee'], amount: ['-5'], bid_id: [''] });
+  res4 = await b.post('/invoices/new', { client_id: guj, 'description[]': ['Fee'], 'amount[]': ['-5'], 'bid_id[]': [''] });
   assert.match(res4.text, /Line 1: enter the amount in rupees/);
-  res4 = await b.post('/invoices/new', { client_id: guj, description: [''], amount: [''], bid_id: [''] });
+  res4 = await b.post('/invoices/new', { client_id: guj, 'description[]': [''], 'amount[]': [''], 'bid_id[]': [''] });
   assert.match(res4.text, /Add at least one line/);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM audit WHERE action = 'invoice.create'").get().n, 3);
 });
@@ -156,10 +156,10 @@ test('numbering: sequential per firm and per Indian financial year (IST), voids 
   assert.equal(await num(), 'INV/27-28/0002');
 
   // Dates cannot go backwards (numbers must run in date order) or into the future.
-  res = await b.post('/invoices/new', { client_id: guj, invoice_date: '2027-03-31', description: ['Fee'], amount: ['1000'], bid_id: [''] });
+  res = await b.post('/invoices/new', { client_id: guj, invoice_date: '2027-03-31', 'description[]': ['Fee'], 'amount[]': ['1000'], 'bid_id[]': [''] });
   assert.equal(res.status, 400);
   assert.match(res.text, /cannot be before your last invoice/);
-  res = await b.post('/invoices/new', { client_id: guj, invoice_date: '2027-04-02', description: ['Fee'], amount: ['1000'], bid_id: [''] });
+  res = await b.post('/invoices/new', { client_id: guj, invoice_date: '2027-04-02', 'description[]': ['Fee'], 'amount[]': ['1000'], 'bid_id[]': [''] });
   assert.match(res.text, /cannot be in the future/);
 
   // A new prefix carries on the year's sequence.
@@ -248,7 +248,7 @@ test('lines can link to a bid of that client only, and the client statement adds
   db.prepare("INSERT INTO bid_clients (bid_id, client_id, stage, created_at, updated_at) VALUES (?, ?, 'won', ?, ?)").run(bidId, guj, now, now);
   let res = await b.get(`/invoices/new?client=${guj}`);
   assert.match(res.text, /GEM\/2026\/B\/1111111/, 'the client’s bids are offered');
-  res = await b.post('/invoices/new', { client_id: mah, description: ['Success fee'], amount: ['10000'], bid_id: [String(bidId)] });
+  res = await b.post('/invoices/new', { client_id: mah, 'description[]': ['Success fee'], 'amount[]': ['10000'], 'bid_id[]': [String(bidId)] });
   assert.equal(res.status, 400);
   assert.match(res.text, /not one of Deshmukh Office Supplies/);
 
@@ -307,7 +307,7 @@ test('CSV export for the accountant, and other firms see nothing', async () => {
   await other.post(`/invoices/${inv.id}/unpaid`);
   await other.post(`/invoices/${inv.id}/void`, { reason: 'not mine' });
   assert.equal(db.prepare('SELECT status FROM firm_invoices WHERE id = ?').get(inv.id).status, 'paid');
-  await other.post('/invoices/new', { client_id: guj, description: ['x fee'], amount: ['10'], bid_id: [''] });
+  await other.post('/invoices/new', { client_id: guj, 'description[]': ['x fee'], 'amount[]': ['10'], 'bid_id[]': [''] });
   assert.equal(db.prepare('SELECT COUNT(*) n FROM firm_invoices').get().n, 2);
 });
 

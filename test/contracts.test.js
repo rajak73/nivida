@@ -33,7 +33,7 @@ test('a contract from a won bid takes the client, buyer, bid number and the bidâ
   let res = await b.upload('/bids/new', {}, { file: { name: 'bid.pdf', type: 'application/pdf', data: fixture('gem-2026-furniture-multiitem.pdf') } });
   assert.match(res.text, /Bid read/);
   const bid = db.prepare('SELECT * FROM bids').get();
-  await b.post(`/bids/${bid.id}/clients`, { client_ids: [String(clientId)] });
+  await b.post(`/bids/${bid.id}/clients`, { 'client_ids[]': [String(clientId)] });
   const bc = db.prepare('SELECT * FROM bid_clients').get();
   await b.post(`/bids/${bid.id}/clients/${bc.id}/stage`, { stage: 'won' });
   res = await b.get(`/bids/${bid.id}/clients/${bc.id}`);
