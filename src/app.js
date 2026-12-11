@@ -3,7 +3,7 @@ import { Router, createHandler, REF_COOKIE, cookieStr, safeLocal } from './web/f
 import { render, homeFor } from './views/layout.js';
 import { html, notice, pageHead } from './views/ui.js';
 import { AppError, invalid, notFound } from './services/errors.js';
-import { TokenBucket } from './lib/ratelimit.js';
+import { TokenBucket, rateKey } from './lib/ratelimit.js';
 import { loginThrottled, recordLoginFailure, clearLoginFailures } from './lib/auth.js';
 import { clock, istDateInput } from './lib/dates.js';
 import * as acc from './services/accounts.js';
@@ -32,7 +32,7 @@ export function createApp(db) {
   const hashLimiter = new TokenBucket({ capacity: 12, refillPerSec: 12 / 60 });
   const otpLimiter = new TokenBucket({ capacity: 6, refillPerSec: 6 / 3600 });
   const uploadLimiter = new TokenBucket({ capacity: 40, refillPerSec: 40 / 3600 });
-  const tooFast = (ctx, bucket = hashLimiter) => !bucket.take(ctx.req.ip || 'unknown');
+  const tooFast = (ctx, bucket = hashLimiter) => !bucket.take(rateKey(ctx.req.ip));
 
   const page = (ctx, active, title, body, opts) => {
     ctx.active = active;

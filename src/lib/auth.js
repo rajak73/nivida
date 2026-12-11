@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { config } from '../config.js';
 import { clock, addDays, nowIso } from './dates.js';
+import { rateKey } from './ratelimit.js';
 
 const SCRYPT_N = 16384;
 
@@ -88,17 +89,17 @@ function bump(key) {
 
 /** Returns null when allowed, or a reason string when throttled. */
 export function loginThrottled(ip, email) {
-  if ((current(`ip:${ip}|${email}`)?.count || 0) >= MAX_FAILS) return 'ip';
+  if ((current(`ip:${rateKey(ip)}|${email}`)?.count || 0) >= MAX_FAILS) return 'ip';
   if ((current(`acct:${email}`)?.count || 0) >= MAX_FAILS_ACCOUNT) return 'account';
   return null;
 }
 
 export function recordLoginFailure(ip, email) {
-  bump(`ip:${ip}|${email}`);
+  bump(`ip:${rateKey(ip)}|${email}`);
   bump(`acct:${email}`);
 }
 
 export function clearLoginFailures(ip, email) {
-  attempts.delete(`ip:${ip}|${email}`);
+  attempts.delete(`ip:${rateKey(ip)}|${email}`);
   attempts.delete(`acct:${email}`);
 }
