@@ -8,7 +8,7 @@ import { createApp } from './app.js';
 import { processOutbox, adapters } from './services/outbox.js';
 import { runReminders, syncExpiryDeadlines } from './services/deadlines.js';
 import { runDailyJobs } from './services/jobs.js';
-import { processAiQueue } from './extract/ai.js';
+import { processAiQueue, recoverStuckAiRuns } from './extract/ai.js';
 import { recheckBidsUsingDoc } from './services/bids.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -130,6 +130,12 @@ export function startJobs(db) {
   hourly();
   const timer = setInterval(hourly, 60 * 60_000);
   // Optional AI pass over buyer-added terms (only when AI_ATC_ENABLED=1).
+  try {
+    const requeued = recoverStuckAiRuns(db);
+    if (requeued) console.log(`[nivida] re-queued ${requeued} AI pass(es) interrupted by a restart`);
+  } catch (e) {
+    console.error('[nivida] could not re-queue interrupted AI passes', e);
+  }
   const ai = setInterval(() => processAiQueue(db, { onDone: (id) => recheckBidsUsingDoc(db, id) }).catch((e) => console.error('[nivida] AI pass failed', e)), 2 * 60_000);
   outbox.unref();
   timer.unref();

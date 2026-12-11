@@ -187,7 +187,7 @@ CREATE TABLE bid_docs (
   parser TEXT NOT NULL,
   parsed TEXT NOT NULL,              -- JSON from parseGemBid (or generic for attachments)
   requirements TEXT NOT NULL,        -- JSON from buildRequirements
-  ai_status TEXT NOT NULL DEFAULT 'none',  -- none | done | failed | skipped
+  ai_status TEXT NOT NULL DEFAULT 'none',  -- none | running | done | failed | skipped
   ai_result TEXT,
   created_at TEXT NOT NULL
 );
