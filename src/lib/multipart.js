@@ -12,7 +12,7 @@ export function boundaryOf(contentType) {
 
 /**
  * Parse a multipart body.
- * Returns { fields: {name: string}, files: [{ field, filename, contentType, data: Buffer }] }.
+ * Returns { fields: {name: string | string[]}, files: [{ field, filename, contentType, data: Buffer }] }.
  */
 export function parseMultipart(body, contentType, { maxParts = 40, maxFieldBytes = 64 * 1024 } = {}) {
   const boundary = boundaryOf(contentType);
@@ -51,11 +51,26 @@ export function parseMultipart(body, contentType, { maxParts = 40, maxFieldBytes
       if (data.length > 0) files.push({ field: name, filename, contentType: headers['content-type'] || 'application/octet-stream', data: Buffer.from(data) });
     } else {
       if (data.length > maxFieldBytes) throw new MultipartError('A form field is too large.');
-      if (!(name in fields)) fields[name] = data.toString('utf8');
+      addFormField(fields, name, data.toString('utf8'));
     }
     pos = next + 2; // skip CRLF, land on the delimiter
   }
   return { fields, files };
+}
+
+/**
+ * Add one posted key/value to a form object (shared by the urlencoded and multipart parsers).
+ * "name[]" collects every value into an array under "name" (multiple selects, repeated rows);
+ * a repeated plain "name" keeps its first value, so a handler that expects a string never gets an array.
+ */
+export function addFormField(form, key, value) {
+  if (key.endsWith('[]')) {
+    const k = key.slice(0, -2);
+    if (!Object.hasOwn(form, k) || !Array.isArray(form[k])) form[k] = [];
+    form[k].push(value);
+  } else if (!Object.hasOwn(form, key)) {
+    form[key] = value;
+  }
 }
 
 function parseHeaders(text) {

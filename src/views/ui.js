@@ -50,6 +50,9 @@ export function textarea(name, value = '', { rows = 3, max = 2000, placeholder =
 export function select(name, options, selected, { required = false, multiple = false, size = null, label = null } = {}) {
   const sel = new Set([].concat(selected ?? []).map(String));
   const pairs = Array.isArray(options) ? options : Object.entries(options);
+  // A multiple select posts one key per chosen option. The form parsers keep only the first value of a
+  // repeated plain key, so multiple selects use the "name[]" convention, which the parsers collect into an array.
+  if (multiple && !name.endsWith('[]')) name = `${name}[]`;
   return html`<select name="${name}"${required ? raw(' required') : ''}${multiple ? raw(' multiple') : ''}${size ? raw(` size="${Number(size)}"`) : ''}${label ? raw(` aria-label="${escAttr(label)}"`) : ''}>
     ${pairs.map(([v, l]) => html`<option value="${v}"${sel.has(String(v)) ? raw(' selected') : ''}>${l}</option>`)}
   </select>`;

@@ -66,6 +66,9 @@ export const config = {
     apiKey: env.ANTHROPIC_API_KEY || '',
     model: env.AI_MODEL || 'claude-haiku-5-5',
     maxClausesPerBid: int(env.AI_MAX_CLAUSES, 60),
+    // One hung request must not stall the whole AI queue (it runs one document at a time).
+    timeoutMs: int(env.AI_TIMEOUT_MS, 120_000),
+    maxRetries: int(env.AI_MAX_RETRIES, 2),
   },
 
   // Post-award: default buyer payment window after CRAC when the bid does not state one (verify against current GeM GTC).

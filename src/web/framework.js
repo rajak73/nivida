@@ -1,6 +1,6 @@
 // Small async web framework: routing, cookies, sessions, CSRF, flash, body parsing, security headers.
 import { config } from '../config.js';
-import { parseMultipart, MultipartError } from '../lib/multipart.js';
+import { parseMultipart, MultipartError, addFormField } from '../lib/multipart.js';
 import { createSession, loadSession, destroySession, randomToken, safeEqual } from '../lib/auth.js';
 import { AppError } from '../services/errors.js';
 import { loadActor } from '../services/accounts.js';
@@ -261,10 +261,7 @@ export function createHandler(db, router, deps) {
           }
         } else if (ct.startsWith('application/x-www-form-urlencoded') || !ct) {
           const params = new URLSearchParams(req.body?.toString('utf8') || '');
-          for (const [k, v] of params) {
-            if (k.endsWith('[]')) (ctx.form[k.slice(0, -2)] ||= []).push(v);
-            else if (!(k in ctx.form)) ctx.form[k] = v;
-          }
+          for (const [k, v] of params) addFormField(ctx.form, k, v);
         } else if (!route.opts.raw) throw new AppError('Unsupported form encoding.', 415);
         if (route.opts.csrf !== false && !safeEqual(ctx.form._csrf, ctx.csrf)) throw new AppError('Your form expired. Go back, refresh the page and try again.', 403);
       }

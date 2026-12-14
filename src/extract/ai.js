@@ -56,14 +56,21 @@ ${Object.entries(ACTIONS)
 One item per distinct thing per clause. Quote the clause's own words. If a clause asks for nothing, list nothing for it.`;
 
 let clientOverride = null;
+let sdkClient = null;
 /** Tests inject a fake client with the same `beta.messages.create` shape. */
 export function setAiClient(c) {
   clientOverride = c;
 }
 
+/** One SDK client for the process, with an explicit per-request timeout and retry budget. */
 function client() {
   if (clientOverride) return clientOverride;
-  return new Anthropic(config.ai.apiKey ? { apiKey: config.ai.apiKey } : {});
+  sdkClient ||= new Anthropic({
+    ...(config.ai.apiKey ? { apiKey: config.ai.apiKey } : {}),
+    timeout: config.ai.timeoutMs,
+    maxRetries: config.ai.maxRetries,
+  });
+  return sdkClient;
 }
 
 export const aiEnabled = () => !!(config.ai.enabled && (config.ai.apiKey || clientOverride || process.env.ANTHROPIC_AUTH_TOKEN));
@@ -133,6 +140,16 @@ export async function readAtcWithAi(parsed) {
     }
   }
   return { requirements: reqs, usage, model: servedBy };
+}
+
+/**
+ * Put documents left in ai_status='running' back in the queue. A row is only 'running' while this
+ * process is awaiting the model, so any such row at startup was claimed by a process that crashed or
+ * was restarted mid-request; without this it would never be picked up again. Call once at boot
+ * (Nivida runs as a single process). Returns how many rows were re-queued.
+ */
+export function recoverStuckAiRuns(db) {
+  return Number(db.prepare("UPDATE bid_docs SET ai_status = 'none' WHERE ai_status = 'running'").run().changes);
 }
 
 /** Process bid documents waiting for the AI pass. Safe to call often; one document at a time. */

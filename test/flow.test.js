@@ -49,7 +49,7 @@ test('a consultant signs up, adds a seller, gets consent, fills the vault, uploa
     res = await b.upload(`/clients/${clientId}/documents`, { doc_type, title, expires_on }, doc_type === 'iso_9001' ? { file: { name: 'iso.pdf', type: 'application/pdf', data: pdf } } : {});
     assert.match(res.text, /Document added/, `adds ${doc_type}`);
   }
-  res = await b.post(`/clients/${clientId}/turnover`, { fy: ['2025-26', '2024-25', '2023-24', '2022-23'], amount: ['20000000', '18000000', '15000000', ''] });
+  res = await b.post(`/clients/${clientId}/turnover`, { 'fy[]': ['2025-26', '2024-25', '2023-24', '2022-23'], 'amount[]': ['20000000', '18000000', '15000000', ''] });
   assert.match(res.text, /Turnover saved/);
 
   // Upload a real GeM bid (goods, OEM authorisation, ISO, BIS, EMD).

@@ -55,9 +55,12 @@ export class Browser {
   }
   async post(url, form = {}, { follow = true } = {}) {
     await this.ensureCsrf();
+    // Encode like a browser: every key is sent exactly as the form names it, and an array value repeats
+    // that key once per value (a <select multiple> or rows of inputs). Use the form's real field name,
+    // e.g. 'client_ids[]', so tests exercise the same encoding a browser sends.
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries({ _csrf: this.csrf, ...form })) {
-      if (Array.isArray(v)) for (const x of v) params.append(`${k}[]`, x);
+      if (Array.isArray(v)) for (const x of v) params.append(k, String(x));
       else if (v !== undefined && v !== null) params.append(k, String(v));
     }
     let res = await this.request('POST', url, { body: Buffer.from(params.toString()), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'http://localhost:3000' } });

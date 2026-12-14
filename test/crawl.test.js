@@ -33,7 +33,7 @@ test('every page a firm can reach renders without a server error', async () => {
   const clientId = db.prepare('SELECT id FROM clients').get().id;
   await giveConsent(db, handle, b, clientId, { vault: '1', whatsapp: '1', price_memory: '1' });
   await b.upload(`/clients/${clientId}/documents`, { doc_type: 'iso_9001', title: 'ISO 9001', expires_on: '2027-03-31' }, { file: { name: 'iso.pdf', type: 'application/pdf', data: fixture('gem-2024-consultancy.pdf') } });
-  await b.post(`/clients/${clientId}/turnover`, { fy: ['2025-26', '2024-25', '2023-24'], amount: ['9000000', '8000000', '7000000'] });
+  await b.post(`/clients/${clientId}/turnover`, { 'fy[]': ['2025-26', '2024-25', '2023-24'], 'amount[]': ['9000000', '8000000', '7000000'] });
   await b.post(`/clients/${clientId}/experience`, { buyer: 'CPWD', start_date: '2023-04-01', end_date: '2026-03-31', value: '1500000' });
   for (const f of ['gem-2026-goods-oem.pdf', 'gem-2026-furniture-multiitem.pdf']) await b.upload('/bids/new', {}, { file: { name: f, type: 'application/pdf', data: fixture(f) } });
   const bidIds = db.prepare('SELECT id FROM bids').all().map((r) => r.id);
@@ -51,7 +51,7 @@ test('every page a firm can reach renders without a server error', async () => {
   await b.get(`/invoices/new?client=${clientId}`);
   const iform = b.last.text.match(/<form method="post" action="(\/invoices[^"]*)"/);
   assert.ok(iform, 'invoice form found');
-  await b.post(iform[1], { client_id: String(clientId), invoice_date: new Date().toISOString().slice(0, 10), description: ['Bid preparation fee'], amount: ['5000'] });
+  await b.post(iform[1], { client_id: String(clientId), invoice_date: new Date().toISOString().slice(0, 10), 'description[]': ['Bid preparation fee'], 'amount[]': ['5000'] });
   assert.equal(db.prepare('SELECT COUNT(*) n FROM firm_invoices').get().n, 1, 'invoice created');
 
   const { seen, errors } = await crawl(b, ['/dashboard', '/bids', '/clients', '/deadlines', '/contracts', '/invoices', '/billing', '/settings', '/settings?tab=team', '/settings?tab=me', '/settings?tab=refer', '/notifications', '/prices', `/clients/${clientId}?tab=documents`, `/clients/${clientId}?tab=track`, `/clients/${clientId}?tab=bids`, `/clients/${clientId}/statement`]);

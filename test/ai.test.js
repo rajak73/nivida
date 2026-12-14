@@ -70,3 +70,15 @@ test('AI off: new documents are skipped and nothing is called', async () => {
   assert.equal(db.prepare('SELECT ai_status FROM bid_docs').get().ai_status, 'skipped');
   assert.equal(await processAiQueue(db), 0);
 });
+
+test('AI pass interrupted by a restart: a row left "running" goes back in the queue at startup', async () => {
+  const { recoverStuckAiRuns } = await import('../src/extract/ai.js');
+  const { db, handle } = makeApp();
+  const b = await signup(handle);
+  await b.upload('/bids/new', {}, { file: { name: 'bid.pdf', type: 'application/pdf', data: fixture('gem-2024-consultancy.pdf') } });
+  const doc = db.prepare('SELECT id FROM bid_docs').get();
+  db.prepare("UPDATE bid_docs SET ai_status = 'running' WHERE id = ?").run(doc.id);
+  assert.equal(recoverStuckAiRuns(db), 1);
+  assert.equal(db.prepare('SELECT ai_status FROM bid_docs WHERE id = ?').get(doc.id).ai_status, 'none');
+  assert.equal(recoverStuckAiRuns(db), 0, 'nothing else touched');
+});

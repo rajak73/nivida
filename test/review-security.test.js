@@ -68,7 +68,7 @@ async function goodsBidWithFullVault() {
   for (const r of requirementsForBid(db, bid)) if ((r.docTypes || []).length && ['docs', 'turnover', 'experience'].includes(r.check?.type)) types.add(r.docTypes[0]);
   types.add('ca_turnover_certificate');
   for (const t of types) await b.upload(`/clients/${clientId}/documents`, { doc_type: t, title: t }, {});
-  await b.post(`/clients/${clientId}/turnover`, { fy: ['2025-26', '2024-25', '2023-24'], amount: ['900000000', '900000000', '900000000'] });
+  await b.post(`/clients/${clientId}/turnover`, { 'fy[]': ['2025-26', '2024-25', '2023-24'], 'amount[]': ['900000000', '900000000', '900000000'] });
   await b.post(`/clients/${clientId}/experience`, { buyer: 'CPWD Ahmedabad', govt: '1', start_date: '2015-04-01', end_date: '2026-03-31' });
   await b.post(`/bids/${bid.id}/check-all`);
   const bc = db.prepare('SELECT * FROM bid_clients').get();
@@ -289,7 +289,7 @@ test('S-15 a corrigendum that raises a threshold invalidates the earlier "met" o
   const { loadActor } = await import('../src/services/accounts.js');
   const { db, b, clientId, bid, bc } = await goodsBidWithFullVault();
   // The seller's turnover is below the bid's minimum; the consultant overrides "met" (e.g. audited figures pending).
-  await b.post(`/clients/${clientId}/turnover`, { fy: ['2025-26', '2024-25', '2023-24'], amount: ['100000', '100000', '100000'] });
+  await b.post(`/clients/${clientId}/turnover`, { 'fy[]': ['2025-26', '2024-25', '2023-24'], 'amount[]': ['100000', '100000', '100000'] });
   await b.post(`/bids/${bid.id}/clients/${bc.id}/override`, { req_key: 'turnover', status: 'met', note: 'CA confirms 1.2x the minimum' });
   const v1 = JSON.parse(db.prepare('SELECT check_result FROM bid_clients WHERE id = ?').get(bc.id).check_result);
   const min1 = requirementsForBid(db, bid).find((r) => r.key === 'turnover').check.minPaise;
@@ -392,7 +392,7 @@ test('S-21 after "erase all data", the old consent cannot be reused to store new
   await b.post('/clients/new', { legal_name: 'Seller One', contact_phone: '9812345678' });
   const clientId = db.prepare('SELECT id FROM clients').get().id;
   await giveConsent(db, handle, b, clientId, { vault: '1' });
-  await b.post('/invoices/new', { client_id: String(clientId), description: ['Bid preparation fee'], amount: ['5000'] });
+  await b.post('/invoices/new', { client_id: String(clientId), 'description[]': ['Bid preparation fee'], 'amount[]': ['5000'] });
   assert.equal(db.prepare('SELECT COUNT(*) n FROM firm_invoices').get().n, 1, 'precondition: an invoice exists, so the client row is kept');
   await b.post(`/clients/${clientId}/erase`);
   const kept = db.prepare('SELECT phone, ip, user_agent FROM consents WHERE client_id = ? AND granted = 1 AND withdrawn_at IS NULL').all(clientId);
