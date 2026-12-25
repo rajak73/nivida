@@ -30,7 +30,8 @@ export const STAGES = {
   withdrawn: 'Withdrawn',
   not_bidding: 'Not bidding',
 };
-const ACTIVE_STAGES = ['considering', 'preparing', 'submitted', 'tech_qualified', 'tech_rejected'];
+// "Considering" only means checked; the conflict warning starts once the firm prepares a seller's bid.
+const ACTIVE_STAGES = ['preparing', 'submitted', 'tech_qualified', 'tech_rejected'];
 
 // ---------- documents (public bid PDFs, parsed once) ----------
 

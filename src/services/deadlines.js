@@ -75,15 +75,19 @@ export function syncExpiryDeadlines(db, firmId) {
     upsertDeadline(db, { firm_id: firmId, document_id: d.id, client_id: d.client_id, kind: 'doc_expiry', title: `${d.title} expires (${d.legal_name})`, due_at: `${d.expires_on}T18:29:59.000Z` });
 }
 
+// Closing a bid ends its pre-close dates; the bid opening, hard copies and the 48-hour rejection appeal come
+// later and still count. An archived client's certificates are no longer tracked.
+const LIVE_DEADLINES = `FROM deadlines dl LEFT JOIN bids b ON b.id = dl.bid_id LEFT JOIN clients c ON c.id = dl.client_id
+  WHERE (dl.bid_id IS NULL OR b.status = 'open' OR (b.status = 'closed' AND dl.kind NOT IN ('bid_end', 'prebid', 'representation')))
+    AND (dl.kind != 'doc_expiry' OR c.archived_at IS NULL)`;
+
 export function listDeadlines(db, actor, { from = null, days = 60, includeDone = false } = {}) {
   const start = from || new Date(clock.now().getTime() - 2 * 86400000).toISOString();
   const end = addDays(clock.now(), days).toISOString();
   return db
     .prepare(
-      `SELECT dl.*, b.bid_number, c.legal_name AS client_name FROM deadlines dl
-       LEFT JOIN bids b ON b.id = dl.bid_id LEFT JOIN clients c ON c.id = dl.client_id
-       WHERE dl.firm_id = ? AND dl.due_at >= ? AND dl.due_at <= ? ${includeDone ? '' : 'AND dl.done_at IS NULL'}
-         AND (dl.bid_id IS NULL OR b.status = 'open')
+      `SELECT dl.*, b.bid_number, c.legal_name AS client_name ${LIVE_DEADLINES}
+         AND dl.firm_id = ? AND dl.due_at >= ? AND dl.due_at <= ? ${includeDone ? '' : 'AND dl.done_at IS NULL'}
        ORDER BY dl.due_at`,
     )
     .all(actor.firm.id, start, end);
@@ -97,14 +101,10 @@ export function markDone(db, actor, id, done = true) {
 export function runReminders(db, origin = config.publicUrl || 'http://localhost:3000') {
   const now = clock.now().getTime();
   const rows = db
-    .prepare(
-      `SELECT dl.*, b.bid_number, b.status AS bid_status FROM deadlines dl LEFT JOIN bids b ON b.id = dl.bid_id
-       WHERE dl.done_at IS NULL AND dl.due_at > ? AND dl.due_at <= ?`,
-    )
+    .prepare(`SELECT dl.*, c.legal_name AS client_name ${LIVE_DEADLINES} AND dl.done_at IS NULL AND dl.due_at > ? AND dl.due_at <= ?`)
     .all(new Date(now).toISOString(), new Date(now + 7 * 86400000 + 3600000).toISOString());
   let queued = 0;
   for (const d of rows) {
-    if (d.bid_id && d.bid_status !== 'open') continue;
     const left = new Date(d.due_at).getTime() - now;
     const stage = [...STAGES].reverse().find((s) => left <= s.ms);
     if (!stage) continue;
@@ -123,10 +123,9 @@ export function runReminders(db, origin = config.publicUrl || 'http://localhost:
       queued++;
     }
     if (d.kind === 'doc_expiry' && d.client_id && ['7d', '1d'].includes(stage.key) && hasConsent(db, d.client_id, 'whatsapp')) {
-      const c = db.prepare('SELECT legal_name FROM clients WHERE id = ?').get(d.client_id);
       const to = consentPhone(db, d.client_id, 'whatsapp'); // the number that opted in, not one edited later
       if (to)
-        enqueue(db, { channel: 'whatsapp', recipient: to, template: 'expiry', payload: { doc: d.title, client: c.legal_name, due, link }, firmId: d.firm_id, dedupeKey: `dlc:${d.id}:${stage.key}` });
+        enqueue(db, { channel: 'whatsapp', recipient: to, template: 'expiry', payload: { doc: d.title, client: d.client_name, due, link }, firmId: d.firm_id, dedupeKey: `dlc:${d.id}:${stage.key}` });
     }
   }
   return queued;

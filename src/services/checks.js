@@ -191,9 +191,10 @@ export function evaluate(reqs, profile, { bidEnd, overrides = new Map() } = {}) 
           it.status = 'na';
           it.reason = 'Not needed: the seller is the OEM.';
           it.code = 'oem_na';
-        } else if (r.key === 'oem_turnover' && client.is_oem && client.mse_class !== 'none' && r.exemptions?.mseOem) {
+        } else if (r.key === 'oem_turnover' && client.is_oem && isMse(client) && udyam.length && r.exemptions?.mseOem) {
           it.status = 'exempt';
-          it.reason = 'MSE OEM relaxation from OEM turnover.';
+          it.reason = 'MSE OEM relaxation from OEM turnover (valid Udyam certificate in the vault).';
+          it.code = 'exempt_mse';
         } else if (r.key === 'oem_turnover' && client.is_oem && r.check.minPaise) {
           // The seller is the OEM: its own audited turnover is the OEM turnover.
           const fys = lastFinancialYears(bidEnd, 3);
