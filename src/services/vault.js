@@ -138,7 +138,7 @@ export const IMPORT_COLUMNS = ['client_gstin', 'client_name', 'doc_type', 'title
 
 /**
  * Bulk import document metadata from CSV (no files). Rows are matched to clients by GSTIN, else exact name.
- * Returns { added, errors: [{row, error}] }. Rows for clients without vault consent are reported, not added.
+ * Returns { added, errors: [{row, error}], clientIds }. Rows for clients without vault consent are reported, not added.
  */
 export function importDocumentsCsv(db, actor, text) {
   let rows;
@@ -149,6 +149,7 @@ export function importDocumentsCsv(db, actor, text) {
   }
   if (!rows.length) throw invalid('The CSV has no rows.');
   const errors = [];
+  const clientIds = new Set();
   let added = 0;
   const typeByLabel = Object.fromEntries(Object.entries(DOC_TYPES).map(([k, v]) => [v.label.toLowerCase(), k]));
   rows.forEach((r, i) => {
@@ -163,13 +164,14 @@ export function importDocumentsCsv(db, actor, text) {
       const t = String(r.doc_type || '').trim();
       const docType = Object.hasOwn(DOC_TYPES, t) ? t : typeByLabel[t.toLowerCase()];
       addDocument(db, actor, client.id, { ...r, doc_type: docType || t, issued_on: normDate(r.issued_on), expires_on: normDate(r.expires_on) });
+      clientIds.add(client.id);
       added++;
     } catch (e) {
       errors.push({ row: rowNo, error: e.message });
     }
   });
   audit(db, actor, 'document.import', null, null, { added, errors: errors.length });
-  return { added, errors };
+  return { added, errors, clientIds: [...clientIds] };
 }
 
 /** Accept 2026-03-31, 31-03-2026 or 31/03/2026. */

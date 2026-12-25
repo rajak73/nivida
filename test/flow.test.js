@@ -145,3 +145,32 @@ test('security: CSRF, origin check, portal passwords refused, Aadhaar masked', a
   assert.match(res.headers['Content-Security-Policy'], /default-src 'self'/);
   assert.equal(res.headers['X-Content-Type-Options'], 'nosniff');
 });
+
+test('importing documents by CSV re-checks the bids the client is on', async () => {
+  const { db, handle } = makeApp();
+  const b = await signup(handle);
+  await b.post('/clients/new', { legal_name: 'Patel Steel Works', contact_phone: '9822222222' });
+  const clientId = db.prepare('SELECT id FROM clients').get().id;
+  await giveConsent(db, handle, b, clientId);
+  await b.upload('/bids/new', {}, { file: { name: 'bid.pdf', type: 'application/pdf', data: fixture('gem-2026-goods-oem.pdf') } });
+  const bid = db.prepare('SELECT * FROM bids').get();
+  await b.post(`/bids/${bid.id}/check-all`);
+  const iso = () => JSON.parse(db.prepare('SELECT check_result FROM bid_clients').get().check_result).items.find((i) => i.key === 'doc:iso_9001').status;
+  assert.equal(iso(), 'missing');
+  const csv = 'client_gstin,client_name,doc_type,title,ref_no,issued_on,expires_on\n,Patel Steel Works,iso_9001,ISO 9001:2015,,2025-01-01,2030-12-31\n';
+  await b.upload('/clients/import', {}, { file: { name: 'docs.csv', type: 'text/csv', data: Buffer.from(csv) } });
+  assert.equal(iso(), 'met');
+});
+
+test('the same-bid conflict warning starts when two clients are being prepared, not on "Check all clients"', async () => {
+  const { db, handle } = makeApp();
+  const b = await signup(handle);
+  for (const legal_name of ['Patel Steel Works', 'Shah Traders']) await b.post('/clients/new', { legal_name });
+  await b.upload('/bids/new', {}, { file: { name: 'bid.pdf', type: 'application/pdf', data: fixture('gem-2024-consultancy.pdf') } });
+  const bid = db.prepare('SELECT * FROM bids').get();
+  let res = await b.post(`/bids/${bid.id}/check-all`);
+  assert.doesNotMatch(res.text, /They compete with each other/);
+  for (const { id } of db.prepare('SELECT id FROM bid_clients').all()) await b.post(`/bids/${bid.id}/clients/${id}/stage`, { stage: 'preparing' });
+  res = await b.get(`/bids/${bid.id}`);
+  assert.match(res.text, /2 of your clients are on this bid/);
+});

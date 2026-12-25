@@ -74,6 +74,42 @@ test('reminders: stages are sent once, moved dates re-arm, WhatsApp only to opte
   assert.equal(db.prepare("SELECT COUNT(*) n FROM outbox WHERE template = 'expiry'").get().n, 0, 'no WhatsApp to a client without consent');
 });
 
+test('a closed bid keeps its later dates: the rejection appeal is listed and reminded, the closing date is not', async () => {
+  clock.set('2024-11-30T11:30:00.000Z'); // two days before the consultancy bid closes
+  try {
+    const { db, b, clientId } = await setup();
+    await b.upload('/bids/new', {}, { file: { name: 'bid.pdf', type: 'application/pdf', data: fixture('gem-2024-consultancy.pdf') } });
+    const bid = db.prepare('SELECT * FROM bids').get();
+    await b.post(`/bids/${bid.id}/clients`, { 'client_ids[]': [clientId] });
+    const bc = db.prepare('SELECT id FROM bid_clients').get();
+    await b.post(`/bids/${bid.id}/status`, { status: 'closed' });
+    await b.post(`/bids/${bid.id}/clients/${bc.id}/stage`, { stage: 'tech_rejected' });
+    const page = await b.get('/deadlines');
+    assert.match(page.text, /Represent against technical rejection/);
+    assert.doesNotMatch(page.text, /Bid closes: /);
+    runReminders(db, 'http://x');
+    const titles = db.prepare("SELECT payload FROM outbox WHERE template = 'deadline'").all().map((r) => JSON.parse(r.payload).title);
+    assert.ok(titles.some((t) => t.startsWith('Represent against technical rejection')), titles.join('; '));
+    assert.ok(!titles.some((t) => t.startsWith('Bid closes')), titles.join('; '));
+  } finally {
+    clock.set(null);
+  }
+});
+
+test('an archived client gets no expiry reminders, by email or WhatsApp, until restored', async () => {
+  const { db, handle, b, clientId } = await setup();
+  await giveConsent(db, handle, b, clientId, { vault: '1', whatsapp: '1' });
+  const exp = new Date(clock.now().getTime() + 5 * 86400000).toISOString().slice(0, 10);
+  await b.upload(`/clients/${clientId}/documents`, { doc_type: 'iso_9001', title: 'ISO 9001', expires_on: exp }, {});
+  await b.post(`/clients/${clientId}/archive`);
+  assert.doesNotMatch((await b.get('/deadlines')).text, /ISO 9001 expires/);
+  runReminders(db, 'http://x');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM outbox WHERE template IN ('deadline', 'expiry')").get().n, 0);
+  await b.post(`/clients/${clientId}/restore`);
+  runReminders(db, 'http://x');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM outbox WHERE template = 'expiry'").get().n, 1);
+});
+
 test('bid upload limits: non-PDF refused, non-GeM PDF refused as a bid, trial cap enforced', async () => {
   const { db, b } = await setup();
   let res = await b.upload('/bids/new', {}, { file: { name: 'x.pdf', type: 'application/pdf', data: Buffer.from('not a pdf at all') } });

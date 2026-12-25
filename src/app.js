@@ -224,6 +224,7 @@ export function createApp(db) {
     if (!f) throw invalid('Choose a CSV file.');
     const result = vault.importDocumentsCsv(db, actor(ctx), f.data.toString('utf8').replace(/^﻿/, ''));
     dl.syncExpiryDeadlines(db, actor(ctx).firm.id);
+    for (const id of result.clientIds) bids.recheckClient(db, id);
     return page(ctx, 'clients', 'Import', cv.importPage(ctx, { result }));
   });
   r.get('/clients/:id', F, (ctx, { id }) => {
