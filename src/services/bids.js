@@ -357,6 +357,26 @@ export function checkAllClients(db, actor, bidId) {
   return ids.length;
 }
 
+const FILLER = new Set(['and', 'for', 'the', 'with', 'other', 'supply', 'service', 'hiring', 'based', 'item', 'type', 'work', 'general']);
+const words = (s) => new Set((String(s || '').toLowerCase().match(/[a-z]{3,}/g) || []).map((w) => w.replace(/([^s])s$/, '$1')).filter((w) => !FILLER.has(w)));
+
+/** Words a client's product / service categories share with a bid's item ("office chairs" matches "Office Chair"). */
+export function categoryMatch(categories, item) {
+  const have = words(item);
+  return [...words(categories)].filter((w) => have.has(w));
+}
+
+/** Open bids, still taking offers, that match the client's categories and that it is not on yet; best match first. */
+export function matchingBids(db, actor, client) {
+  if (!client.categories || client.archived_at) return [];
+  return db
+    .prepare("SELECT * FROM bids WHERE firm_id = ? AND status = 'open' AND bid_end_at > ? AND id NOT IN (SELECT bid_id FROM bid_clients WHERE client_id = ?) ORDER BY bid_end_at")
+    .all(actor.firm.id, nowIso(), client.id)
+    .map((b) => ({ ...b, matched: categoryMatch(client.categories, b.title) }))
+    .filter((b) => b.matched.length)
+    .sort((a, b) => b.matched.length - a.matched.length);
+}
+
 export function removeClientFromBid(db, actor, bidId, bcId) {
   getBid(db, actor, bidId);
   db.prepare('DELETE FROM bid_clients WHERE id = ? AND bid_id = ?').run(bcId, bidId);
