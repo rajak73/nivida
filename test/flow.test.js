@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeApp, Browser, signup, giveConsent, fixture } from './helpers.js';
 import { makeGstin } from '../src/lib/gstin.js';
+import { clock } from '../src/lib/dates.js';
+import { categoryMatch } from '../src/services/bids.js';
 
 test('a consultant signs up, adds a seller, gets consent, fills the vault, uploads a bid and checks the client', async () => {
   const { db, handle } = makeApp();
@@ -144,4 +146,64 @@ test('security: CSRF, origin check, portal passwords refused, Aadhaar masked', a
   res = await b.get('/dashboard');
   assert.match(res.headers['Content-Security-Policy'], /default-src 'self'/);
   assert.equal(res.headers['X-Content-Type-Options'], 'nosniff');
+});
+
+test('importing documents by CSV re-checks the bids the client is on', async () => {
+  const { db, handle } = makeApp();
+  const b = await signup(handle);
+  await b.post('/clients/new', { legal_name: 'Patel Steel Works', contact_phone: '9822222222' });
+  const clientId = db.prepare('SELECT id FROM clients').get().id;
+  await giveConsent(db, handle, b, clientId);
+  await b.upload('/bids/new', {}, { file: { name: 'bid.pdf', type: 'application/pdf', data: fixture('gem-2026-goods-oem.pdf') } });
+  const bid = db.prepare('SELECT * FROM bids').get();
+  await b.post(`/bids/${bid.id}/check-all`);
+  const iso = () => JSON.parse(db.prepare('SELECT check_result FROM bid_clients').get().check_result).items.find((i) => i.key === 'doc:iso_9001').status;
+  assert.equal(iso(), 'missing');
+  const csv = 'client_gstin,client_name,doc_type,title,ref_no,issued_on,expires_on\n,Patel Steel Works,iso_9001,ISO 9001:2015,,2025-01-01,2030-12-31\n';
+  await b.upload('/clients/import', {}, { file: { name: 'docs.csv', type: 'text/csv', data: Buffer.from(csv) } });
+  assert.equal(iso(), 'met');
+});
+
+test('the same-bid conflict warning starts when two clients are being prepared, not on "Check all clients"', async () => {
+  const { db, handle } = makeApp();
+  const b = await signup(handle);
+  for (const legal_name of ['Patel Steel Works', 'Shah Traders']) await b.post('/clients/new', { legal_name });
+  await b.upload('/bids/new', {}, { file: { name: 'bid.pdf', type: 'application/pdf', data: fixture('gem-2024-consultancy.pdf') } });
+  const bid = db.prepare('SELECT * FROM bids').get();
+  let res = await b.post(`/bids/${bid.id}/check-all`);
+  assert.doesNotMatch(res.text, /They compete with each other/);
+  for (const { id } of db.prepare('SELECT id FROM bid_clients').all()) await b.post(`/bids/${bid.id}/clients/${id}/stage`, { stage: 'preparing' });
+  res = await b.get(`/bids/${bid.id}`);
+  assert.match(res.text, /2 of your clients are on this bid/);
+});
+
+test('client categories: a bid offers to check the clients that match, a client lists the open bids that match', async () => {
+  assert.deepEqual(categoryMatch('Office chairs, AMC of computers', 'Office Chair (V3)'), ['office', 'chair']);
+  clock.set('2024-11-25T06:00:00.000Z'); // the consultancy bid is still open
+  try {
+    const { db, handle } = makeApp();
+    const b = await signup(handle);
+    await b.post('/clients/new', { legal_name: 'Mehta Advisory', categories: 'management consultancy, DPR preparation' });
+    await b.post('/clients/new', { legal_name: 'Shah Manpower', categories: 'manpower outsourcing' });
+    await b.post('/clients/new', { legal_name: 'Patel Steel Works' });
+    await b.upload('/bids/new', {}, { file: { name: 'bid.pdf', type: 'application/pdf', data: fixture('gem-2024-consultancy.pdf') } });
+    const bid = db.prepare('SELECT * FROM bids').get();
+    const [mehta, shah] = ['Mehta Advisory', 'Shah Manpower'].map((n) => db.prepare('SELECT id FROM clients WHERE legal_name = ?').get(n).id);
+
+    let res = await b.get(`/clients/${mehta}?tab=bids`);
+    assert.match(res.text, /Open bids matching this client/);
+    assert.ok(res.text.includes(bid.bid_number));
+    assert.doesNotMatch((await b.get(`/clients/${shah}?tab=bids`)).text, /Open bids matching/, 'manpower does not match consultancy');
+
+    res = await b.get(`/bids/${bid.id}`);
+    assert.match(res.text, /Check matching clients \(1\)/);
+    assert.match(res.text, /Mehta Advisory \(management, consultancy, dpr, preparation\)/);
+    const ids = [...res.text.matchAll(/<input type="hidden" name="client_ids\[\]" value="(\d+)">/g)].map((m) => Number(m[1]));
+    assert.deepEqual(ids, [mehta]);
+    await b.post(`/bids/${bid.id}/clients`, { 'client_ids[]': ids });
+    assert.deepEqual(db.prepare('SELECT client_id FROM bid_clients').all().map((r) => r.client_id), [mehta]);
+    assert.doesNotMatch((await b.get(`/clients/${mehta}?tab=bids`)).text, /Open bids matching/, 'already on the bid');
+  } finally {
+    clock.set(null);
+  }
 });

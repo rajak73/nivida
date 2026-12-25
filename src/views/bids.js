@@ -126,7 +126,9 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
   const parsed = doc.parsed;
   const base = `/bids/${bid.id}`;
   const onBid = new Set(clients.map((c) => c.client_id));
-  const addable = allClients.filter((c) => !onBid.has(c.id));
+  // Clients whose categories match the bid's item come first, A-Z within a tie.
+  const addable = allClients.filter((c) => !onBid.has(c.id)).sort((a, b) => b.matched.length - a.matched.length);
+  const matching = addable.filter((c) => c.matched.length);
   const latest = versions[versions.length - 1];
   const clientRows = clients.map((c) => [
     html`<a href="${base}/clients/${c.id}"><strong>${c.legal_name}</strong></a>`,
@@ -140,9 +142,11 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
     ? html`<p class="empty">You have no clients yet. <a href="/clients/new">Add a seller client</a>, then come back and check them against this bid.</p>`
     : html`${table([tr(ctx, 'Client'), tr(ctx, 'Verdict'), tr(ctx, 'Missing'), tr(ctx, 'Stage'), ''], clientRows, { empty: html`No clients checked yet. Press “${tr(ctx, 'Check all clients')}” to check every active client against this bid in one go.` })}
         <div class="row-actions">
-          ${form(ctx, `${base}/check-all`, button(tr(ctx, 'Check all clients'), { cls: clients.length ? 'btn ghost' : 'btn' }), { cls: 'inline' })}
-          ${addable.length ? html`<details class="add-box"><summary>${tr(ctx, 'Add clients')}</summary>${form(ctx, `${base}/clients`, html`${field('Choose clients', select('client_ids', addable.map((c) => [c.id, c.legal_name]), [], { multiple: true, size: Math.min(8, addable.length) }), { hint: 'On a computer, hold Ctrl (⌘ on a Mac) to choose several.' })}${button(tr(ctx, 'Check these clients'), { cls: 'btn small' })}`)}</details>` : ''}
-        </div>`;
+          ${matching.length ? form(ctx, `${base}/clients`, html`${matching.map((c) => html`<input type="hidden" name="client_ids[]" value="${c.id}">`)}${button(`${tr(ctx, 'Check matching clients')} (${matching.length})`)}`, { cls: 'inline' }) : ''}
+          ${form(ctx, `${base}/check-all`, button(tr(ctx, 'Check all clients'), { cls: clients.length || matching.length ? 'btn ghost' : 'btn' }), { cls: 'inline' })}
+          ${addable.length ? html`<details class="add-box"><summary>${tr(ctx, 'Add clients')}</summary>${form(ctx, `${base}/clients`, html`${field('Choose clients', select('client_ids', addable.map((c) => [c.id, c.matched.length ? `${c.legal_name} (matches ${c.matched.join(', ')})` : c.legal_name]), [], { multiple: true, size: Math.min(8, addable.length) }), { hint: 'On a computer, hold Ctrl (⌘ on a Mac) to choose several.' })}${button(tr(ctx, 'Check these clients'), { cls: 'btn small' })}`)}</details>` : ''}
+        </div>
+        ${matching.length ? html`<p class="muted small">Matching by product / service categories: ${matching.map((c) => `${c.legal_name} (${c.matched.join(', ')})`).join(' · ')}</p>` : ''}`;
   return html`${pageHead(bid.bid_number || `Bid #${bid.id}`, {
     back: ['/bids', tr(ctx, 'Bids')],
     sub: html`${bid.title || ''}${bid.buyer ? html` · ${bid.buyer}` : ''}${bid.status !== 'open' ? html` · <span class="badge muted">${tr(ctx, bid.status === 'closed' ? 'Closed' : 'Archived')}</span>` : ''}`,

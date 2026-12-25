@@ -224,6 +224,7 @@ export function createApp(db) {
     if (!f) throw invalid('Choose a CSV file.');
     const result = vault.importDocumentsCsv(db, actor(ctx), f.data.toString('utf8').replace(/^﻿/, ''));
     dl.syncExpiryDeadlines(db, actor(ctx).firm.id);
+    for (const id of result.clientIds) bids.recheckClient(db, id);
     return page(ctx, 'clients', 'Import', cv.importPage(ctx, { result }));
   });
   r.get('/clients/:id', F, (ctx, { id }) => {
@@ -246,6 +247,7 @@ export function createApp(db) {
         turnover: cl.turnoverOf(db, client.id),
         experience: cl.experienceOf(db, client.id),
         bids: clientBids,
+        matchingBids: bids.matchingBids(db, a, client),
       }),
     );
   });
@@ -383,7 +385,7 @@ export function createApp(db) {
       doc,
       reqs: showConditions ? reqs : reqs.filter((x) => x.group !== 'conditions'),
       clients: bids.bidClients(db, bid.id),
-      allClients: cl.listClients(db, a),
+      allClients: cl.listClients(db, a).map((c) => ({ ...c, matched: bids.categoryMatch(c.categories, bid.title) })),
       conflict: bids.conflictState(db, bid.id),
       versions: db.prepare('SELECT * FROM bid_versions WHERE bid_id = ? ORDER BY version_no').all(bid.id),
       attachments: bids.attachmentsOf(db, bid.id),
