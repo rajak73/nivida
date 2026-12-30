@@ -176,8 +176,13 @@ export function addVersion(db, actor, bid, doc, origin = config.publicUrl, note 
     recheckBid(db, fresh);
     const summary = summarizeDiff(diff);
     db.prepare('INSERT INTO notifications (firm_id, kind, title, link, created_at) VALUES (?, ?, ?, ?, ?)').run(bid.firm_id, 'corrigendum', `Bid ${bid.bid_number} changed: ${summary}`, `/bids/${bid.id}`, nowIso());
-    for (const u of db.prepare('SELECT email FROM users WHERE firm_id = ? AND active = 1').all(bid.firm_id))
-      enqueue(db, { channel: 'email', recipient: u.email, template: 'corrigendum', payload: { bid: bid.bid_number, summary, link: `${origin}/bids/${bid.id}` }, firmId: bid.firm_id });
+    const payload = { bid: bid.bid_number, summary, link: `${origin}/bids/${bid.id}` };
+    for (const u of db.prepare('SELECT email, phone, wa_opt_in FROM users WHERE firm_id = ? AND active = 1').all(bid.firm_id)) {
+      enqueue(db, { channel: 'email', recipient: u.email, template: 'corrigendum', payload, firmId: bid.firm_id });
+      // Same opt-in as deadline reminders; sent with the approved bid_changed template (GO-LIVE.md).
+      if (u.wa_opt_in && u.phone)
+        enqueue(db, { channel: 'whatsapp', recipient: u.phone, template: 'corrigendum', payload, firmId: bid.firm_id, dedupeKey: `bcw:${bid.id}:${no}:${u.phone}` });
+    }
     audit(db, actor, 'bid.version', 'bid', bid.id, { version: no, changes: diff.total });
   });
   return diff;
