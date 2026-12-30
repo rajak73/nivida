@@ -307,6 +307,34 @@ test('S-15 a corrigendum that raises a threshold invalidates the earlier "met" o
   assert.notEqual(item.status, 'met', `after the minimum went from Rs ${(min1 / 100).toLocaleString('en-IN')} to Rs ${min1.toLocaleString('en-IN')} the item still says: ${item.reason}`);
 });
 
+test('a corrigendum is sent on WhatsApp to users who opted in, with the bid_changed template', async () => {
+  const { buildRequirements } = await import('../src/extract/requirements.js');
+  const { bidDoc, addVersion } = await import('../src/services/bids.js');
+  const { loadActor } = await import('../src/services/accounts.js');
+  const { render } = await import('../src/services/outbox.js');
+  const { db, b, bid } = await goodsBidWithFullVault();
+  const upload = (n) => {
+    const cur = db.prepare('SELECT bd.* FROM bid_docs bd JOIN bid_versions v ON v.bid_doc_id = bd.id WHERE v.bid_id = ? ORDER BY v.version_no DESC').get(bid.id);
+    const parsed = JSON.parse(cur.parsed);
+    parsed.fields.bidder_turnover.value = String(1000 * n);
+    const id = Number(db.prepare("INSERT INTO bid_docs (sha256, file_id, kind, bid_number, pages, parser, parsed, requirements, ai_status, created_at) VALUES (?, ?, 'bid', ?, ?, ?, ?, ?, 'skipped', ?)").run(`corrigendum-wa-${n}`, cur.file_id, cur.bid_number, cur.pages, cur.parser, JSON.stringify(parsed), JSON.stringify(buildRequirements(parsed)), new Date().toISOString()).lastInsertRowid);
+    const actor = loadActor(db, db.prepare("SELECT id FROM users WHERE role = 'owner'").get().id);
+    addVersion(db, actor, db.prepare('SELECT * FROM bids WHERE id = ?').get(bid.id), bidDoc(db, id));
+  };
+  const sent = () => db.prepare("SELECT channel, recipient, payload FROM outbox WHERE template = 'corrigendum' ORDER BY id").all();
+  upload(1);
+  assert.deepEqual(sent().map((s) => s.channel), ['email'], 'no WhatsApp without an opt-in');
+  await b.post('/settings/me', { name: 'Rakesh Shah', phone: '9876543210', lang: 'en', wa_opt_in: '1' });
+  upload(2);
+  const rows = sent();
+  assert.deepEqual(rows.map((s) => s.channel), ['email', 'email', 'whatsapp']);
+  assert.equal(rows[2].recipient, '9876543210');
+  const wa = render('corrigendum', JSON.parse(rows[2].payload)).wa;
+  assert.equal(wa.name, 'bid_changed');
+  assert.equal(wa.params[0], bid.bid_number);
+  assert.match(wa.params[1], /changed/);
+});
+
 // ---------- S-16: password / Aadhaar guards miss several free-text fields ----------
 test('S-16 portal passwords are refused (and Aadhaar masked) in override notes, result notes, deadline titles and feedback', async () => {
   const { db, b, bid, bc } = await goodsBidWithFullVault();

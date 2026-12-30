@@ -26,7 +26,8 @@ npm run demo        # seeds data/demo.db with a demo firm, 4 sellers and 4 real 
 
 ```bash
 npm test            # in-process HTTP + unit tests (no ports, no network)
-npm run backtest    # reader accuracy against independently labelled public bids (~/nivida-corpus/holdout)
+npm run backtest    # reader accuracy against independently labelled public bids; pass the corpus folder
+                    # (default ~/nivida-corpus/holdout, kept outside this repository)
 ```
 
 `docs/accuracy.md` has the latest back-test report (read its first note: which numbers are held-out and which are development scores).

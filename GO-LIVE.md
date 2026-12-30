@@ -15,7 +15,7 @@ Everything is built and tested. To launch you only supply accounts and details, 
 | Bank account / UPI ID for customer payments | firms pay your subscription | — |
 | *Optional:* Razorpay account (Payment Links + webhook) | online payment of your invoices | razorpay.com |
 | *Optional:* WhatsApp Cloud API number with templates `deadline_reminder`, `document_expiry`, `bid_changed` | WhatsApp reminders (email works without it) | Meta Business Manager |
-| *Optional:* Anthropic API key | AI reading of buyer-added terms (rules already find ~96–98%; AI adds the long tail). Only public ATC text is sent. About ₹5–6 per new bid at the default model. | console.anthropic.com |
+| *Optional:* Anthropic API key | AI reading of buyer-added terms (on the latest clean set the rules alone surfaced 88.8% of them, see docs/accuracy-history.md; AI reads the long tail). Only public ATC text is sent. About ₹5–6 per new bid at the default model. | console.anthropic.com |
 
 ## 2. Fill in your settings
 
