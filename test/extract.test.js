@@ -112,6 +112,15 @@ test('financial years before a date', () => {
   assert.deepEqual(lastFinancialYears('2026-02-10T00:00:00Z', 2), ['2024-25', '2023-24']);
 });
 
+test('checks: the MSE relaxation from OEM turnover needs a Micro or Small OEM with its Udyam certificate', () => {
+  const req = { key: 'oem_turnover', group: 'eligibility', title: 'OEM turnover', mandatory: true, cites: [], check: { type: 'docs', minPaise: 25_00_00_000_00 }, docTypes: ['oem_turnover_certificate'], exemptions: { mseOem: true } };
+  const udyam = { id: 1, doc_type: 'udyam_certificate', title: 'Udyam', expires_on: null };
+  const check = (mse_class, documents) => evaluate([req], { client: { mse_class, biz_type: 'manufacturer', is_oem: 1 }, documents }, { bidEnd: '2026-11-30T11:30:00.000Z' });
+  assert.equal(check('small', [udyam]).items[0].status, 'exempt');
+  assert.equal(check('small', []).verdict, 'no_go', 'no Udyam certificate, no relaxation');
+  assert.equal(check('medium', [udyam]).verdict, 'no_go', 'a medium enterprise is not an MSE for this relaxation');
+});
+
 test('checks: turnover average, exemptions, expiry on the bid end date, traders and EMD', () => {
   const reqs = [
     { key: 'turnover', group: 'eligibility', title: 'Turnover', mandatory: true, cites: [], check: { type: 'turnover', minPaise: 50_00_000_00 }, docTypes: ['ca_turnover_certificate'], exemptions: { mse: true, startup: false } },

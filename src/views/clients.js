@@ -1,4 +1,4 @@
-import { html, raw, form, field, input, textarea, select, checkbox, button, linkBtn, table, badge, card, pageHead, notice, tabs, fmtDate, inr, tr, daysFromToday } from './ui.js';
+import { html, raw, form, field, input, textarea, select, checkbox, button, linkBtn, table, badge, card, pageHead, notice, tabs, fmtDate, inr, tr, daysFromToday, dueText } from './ui.js';
 import { STATE_OPTIONS, stateName } from '../lib/gstin.js';
 import { DOC_TYPES, docLabel } from '../extract/taxonomy.js';
 import { MSE_CLASSES, BIZ_TYPES, fyLabel } from '../services/clients.js';
@@ -67,7 +67,7 @@ export function clientForm(ctx, { client = {}, action, title, error = null }) {
     </div>
     ${checkbox('is_oem', 'This seller is the OEM (manufacturer) of the products it offers', !!c.is_oem)}
     ${field('States with an office or service centre', select('office_states', STATE_PAIRS, [...offices], { multiple: true, size: 6 }), { hint: 'On a computer, hold Ctrl (⌘ on a Mac) to choose several. Used for "office in the state" clauses.' })}
-    ${field('Product / service categories', input('categories', c.categories, { max: 300, placeholder: 'e.g. office furniture, AMC of computers' }))}
+    ${field('Product / service categories', input('categories', c.categories, { max: 300, placeholder: 'e.g. office furniture, AMC of computers' }), { hint: 'Separate with commas. Bids for these items are matched to this client.' })}
     ${field('Notes', textarea('notes', c.notes, { rows: 3, max: 2000 }), { hint: 'Never store portal passwords or OTPs here.' })}
     ${button(tr(ctx, 'Save'))}`,
   )}`;
@@ -97,7 +97,7 @@ function consentCard(ctx, client, consent, consentLink) {
   );
 }
 
-export function detail(ctx, { client, tab, consent, consentLink, documents, turnover, experience, bids, invoices = [] }) {
+export function detail(ctx, { client, tab, consent, consentLink, documents, turnover, experience, bids, matchingBids = [], invoices = [] }) {
   const base = `/clients/${client.id}`;
   const owner = ctx.actor?.user?.role === 'owner';
   const head = pageHead(client.legal_name, {
@@ -110,7 +110,7 @@ export function detail(ctx, { client, tab, consent, consentLink, documents, turn
       ['overview', tr(ctx, 'Overview'), base],
       ['documents', `${tr(ctx, 'Documents')} (${documents.length})`, `${base}?tab=documents`],
       ['track', tr(ctx, 'Turnover & experience'), `${base}?tab=track`],
-      ['bids', `${tr(ctx, 'Bids')} (${bids.length})`, `${base}?tab=bids`],
+      ['bids', `${tr(ctx, 'Bids')} (${bids.length}${matchingBids.length ? ` + ${matchingBids.length} ${tr(ctx, 'matching')}` : ''})`, `${base}?tab=bids`],
     ],
     tab,
   );
@@ -125,7 +125,7 @@ export function detail(ctx, { client, tab, consent, consentLink, documents, turn
   let body;
   if (tab === 'documents') body = documentsTab(ctx, client, documents, consent);
   else if (tab === 'track') body = trackTab(ctx, client, turnover, experience, documents);
-  else if (tab === 'bids') body = bidsTab(ctx, bids);
+  else if (tab === 'bids') body = bidsTab(ctx, client, bids, matchingBids);
   else
     body = html`${next || ''}<div class="grid2">
       ${consentCard(ctx, client, consent, consentLink)}
@@ -229,8 +229,23 @@ function trackTab(ctx, client, turnover, experience, documents) {
   </div>`;
 }
 
-function bidsTab(ctx, bids) {
-  return table(
+function bidsTab(ctx, client, bids, matching) {
+  const fits = matching.length
+    ? card(
+        tr(ctx, 'Open bids matching this client'),
+        html`<p class="muted small">By this client's categories: ${client.categories}</p>
+        ${table(
+          [tr(ctx, 'Bid'), tr(ctx, 'Closes'), tr(ctx, 'Matches'), ''],
+          matching.map((b) => [
+            html`<a href="/bids/${b.id}">${b.bid_number || `Bid #${b.id}`}</a><div class="muted small">${(b.title || '').slice(0, 120)}</div>`,
+            dueText(b.bid_end_at),
+            b.matched.join(', '),
+            form(ctx, `/bids/${b.id}/clients`, html`<input type="hidden" name="client_ids[]" value="${client.id}">${button(tr(ctx, 'Check this client'), { cls: 'btn small' })}`, { cls: 'inline' }),
+          ]),
+        )}`,
+      )
+    : '';
+  return html`${fits}${table(
     [tr(ctx, 'Bid'), tr(ctx, 'Closes'), tr(ctx, 'Verdict'), tr(ctx, 'Stage')],
     bids.map((b) => [
       html`<a href="/bids/${b.bid_id}/clients/${b.id}">${b.bid_number || `Bid #${b.bid_id}`}</a><div class="muted small">${(b.title || '').slice(0, 120)}</div>`,
@@ -239,7 +254,7 @@ function bidsTab(ctx, bids) {
       STAGES[b.stage],
     ]),
     { empty: html`This client is not on any bid yet. Open a bid and use “${tr(ctx, 'Check all clients')}”. <a href="/bids">Go to bids</a>` },
-  );
+  )}`;
 }
 
 export function importPage(ctx, { result = null } = {}) {
