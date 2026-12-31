@@ -42,6 +42,23 @@ export function createApp(db) {
     return ctx.page(title, body, opts);
   };
   const file = (ctx, name) => ctx.files.find((f) => f.field === name) || null;
+  // Several files from one <input multiple>. A browser sends an empty part when nothing was chosen.
+  const packFilesOf = (ctx, name) => ctx.files.filter((f) => f.field === name && f.data?.length);
+  /** The size limits shown on the upload screen, checked before anything is read. Returns the problem, or ''. */
+  const tooLarge = (files) => {
+    const mb = (b) => Math.round(b / (1024 * 1024));
+    const big = files.find((x) => x.data.length > config.maxUploadBytes);
+    if (big) return `${bids.cleanFileName(big.filename) || 'A file'} is larger than ${mb(config.maxUploadBytes)} MB. Nothing was uploaded.`;
+    if (files.reduce((n, x) => n + x.data.length, 0) > config.pack.maxTotalBytes) return `These files are larger than ${mb(config.pack.maxTotalBytes)} MB together. Upload fewer at once and add the rest on the bid page.`;
+    return '';
+  };
+  /** One sentence about what happened to the other files of a pack upload. */
+  const packSummary = (r) => {
+    const n = (k, one, many) => (k ? `${k} ${k === 1 ? one : many}` : '');
+    const done = [n(r.versions, 'corrigendum (amended bid document) added as a new version', 'corrigenda (amended bid documents) added as new versions'), n(r.attachments, 'other file added', 'other files added'), n(r.duplicates, 'file was already in the pack', 'files were already in the pack')].filter(Boolean);
+    const skipped = r.skipped.map((x) => `${x.name}: ${x.reason.replace(/\.$/, '')}`);
+    return `${done.length ? ` ${done.join(', ')}.` : ''}${skipped.length ? ` Not added: ${skipped.join('; ')}.` : ''}`;
+  };
   const actor = (ctx) => ctx.actor;
 
   // ---------- public ----------
@@ -376,13 +393,18 @@ export function createApp(db) {
     const fail = (msg, status = 400) => page(ctx, 'bids', 'Upload a bid', bv.uploadPage(ctx, { usage: plans.usageSummary(db, actor(ctx).firm), error: msg }), { status });
     if (!f) return fail('Choose the bid PDF.');
     if (tooFast(ctx, uploadLimiter)) return fail('Too many uploads in the last hour. Please wait.', 429);
+    // The other files of the pack (attached files, corrigenda), uploaded together with the main bid PDF.
+    const others = packFilesOf(ctx, 'others');
+    if (others.length + 1 > config.pack.maxFiles) return fail(`Upload at most ${config.pack.maxFiles} files at once. Add the rest on the bid page afterwards.`);
+    if (tooLarge([f, ...others])) return fail(tooLarge([f, ...others]), 413);
     try {
       const out = await bids.uploadBid(db, actor(ctx), f.data, f.filename, ctx.origin);
       const labelMode = !featureOn('clientList');
-      if (out.duplicate) return ctx.ok(`/bids/${out.bid.id}`, 'You already have this exact bid document.');
-      if (out.versioned) return ctx.ok(`/bids/${out.bid.id}/versions/${out.bid.current_version}`, `This is a new version of ${out.bid.bid_number}. Here is what changed; ${labelMode ? 'your marks on lines that changed went back to Check' : 'every client was re-checked'}.`);
+      const added = others.length ? packSummary(await bids.addPackFiles(db, actor(ctx), out.bid.id, others, ctx.origin)) : '';
+      if (out.duplicate) return ctx.ok(`/bids/${out.bid.id}`, `You already have this exact bid document.${added}`);
+      if (out.versioned) return ctx.ok(`/bids/${out.bid.id}/versions/${out.bid.current_version}`, `This is a new version of ${out.bid.bid_number}. Here is what changed; ${labelMode ? 'your marks on lines that changed went back to Check' : 'every client was re-checked'}.${added}`);
       if (labelMode && String(ctx.form.label || '').trim()) ck.setLabel(db, actor(ctx), out.bid, ctx.form.label);
-      return ctx.ok(`/bids/${out.bid.id}`, labelMode ? 'Bid read. Here is its checklist. Every line starts at Check.' : 'Bid read. Now check your clients against it.');
+      return ctx.ok(`/bids/${out.bid.id}`, `${labelMode ? 'Bid read. Here is its checklist. Every line starts at Check.' : 'Bid read. Now check your clients against it.'}${added}`);
     } catch (e) {
       if (e instanceof AppError && e.status < 500) return fail(e.message, e.status);
       throw e;
@@ -410,7 +432,7 @@ export function createApp(db) {
       allClients: labelMode ? [] : cl.listClients(db, a).map((c) => ({ ...c, matched: bids.categoryMatch(c.categories, bid.title) })),
       conflict: labelMode ? { conflict: false, clients: [] } : bids.conflictState(db, bid.id),
       versions: db.prepare('SELECT * FROM bid_versions WHERE bid_id = ? ORDER BY version_no').all(bid.id),
-      attachments: bids.attachmentsOf(db, bid.id),
+      attachments: bids.packFiles(db, bid).attachments,
       coverage: bids.coverageOf(db, bid, doc),
     });
     return page(ctx, 'bids', bid.bid_number || 'Bid', showConditions ? html`${body}<div class="card"><div class="card-body">${bv.requirementList(ctx, reqs.filter((x) => x.group === 'conditions'), { showConditions: true })}</div></div>` : body);
@@ -475,6 +497,25 @@ export function createApp(db) {
     const version = db.prepare('SELECT * FROM bid_versions WHERE bid_id = ? AND version_no = ?').get(bid.id, Number(v));
     if (!version || !version.changes) throw notFound('Version');
     return page(ctx, 'bids', 'What changed', bv.versionDiff(ctx, { bid, version, diff: JSON.parse(version.changes), labelMode: !featureOn('clientList') }));
+  });
+  // Add files to a pack later: any number of PDFs, each sorted into a new version or another file of the pack.
+  r.post('/bids/:id/files', { ...F, multipart: true }, async (ctx, { id }) => {
+    const files = packFilesOf(ctx, 'files');
+    if (!files.length) return ctx.fail(`/bids/${Number(id)}`, 'Choose one or more PDF files.');
+    if (files.length > config.pack.maxFiles) return ctx.fail(`/bids/${Number(id)}`, `Upload at most ${config.pack.maxFiles} files at once.`);
+    if (tooLarge(files)) return ctx.fail(`/bids/${Number(id)}`, tooLarge(files));
+    if (tooFast(ctx, uploadLimiter)) return ctx.fail(`/bids/${Number(id)}`, 'Too many uploads in the last hour. Please wait.');
+    const before = bids.getBid(db, actor(ctx), id);
+    const out = await bids.addPackFiles(db, actor(ctx), before.id, files, ctx.origin);
+    const bid = bids.getBid(db, actor(ctx), id);
+    const text = packSummary(out).trim() || 'Nothing was added.';
+    const added = out.versions + out.attachments > 0;
+    if (out.versions) return ctx.ok(`/bids/${bid.id}/versions/${bid.current_version}`, `${text} ${featureOn('clientList') ? 'Every client was re-checked.' : 'Your marks on lines that changed went back to Check.'}`);
+    return added ? ctx.ok(`/bids/${bid.id}`, `${text} The pack still counts as one bid.`) : ctx.fail(`/bids/${bid.id}`, text);
+  });
+  r.post('/bids/:id/files/:att/kind', F, (ctx, { id, att }) => {
+    bids.setAttachmentKind(db, actor(ctx), id, att, ctx.form.kind);
+    return ctx.ok(`/bids/${Number(id)}#pack-files`, 'Saved. The checklist was worked out again.');
   });
   r.post('/bids/:id/attachments', { ...F, multipart: true }, async (ctx, { id }) => {
     const f = file(ctx, 'file');

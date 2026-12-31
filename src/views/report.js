@@ -2,7 +2,7 @@
 // firm name and phone, never the product name. The same rules as src/views/note.js, which holds the shared parts.
 import { html, fmtDateTime } from './ui.js';
 import { localTitle, localReason } from './report-i18n.js';
-import { noteHead, notePreparedBy, noteActions, aiWordingCaution, noteIdentity } from './note.js';
+import { noteHead, notePreparedBy, noteActions, aiWordingCaution, noteIdentity, noteCite } from './note.js';
 import { coverageBlock } from './coverage.js';
 
 const S = {
@@ -91,7 +91,7 @@ export function clientReport(ctx, { firm, client, bid, check, lang, coverage = n
     const list = [...all].sort((a, b) => Number(b.mandatory) - Number(a.mandatory));
     return list.length
       ? html`<section class="r-sec"><h2>${title} <span class="r-count">(${list.length})</span></h2><table class="r-table"><tbody>${list.map(
-          (i) => html`<tr><td class="r-st r-${i.status}">${T.status[i.status] || i.status}</td><td><strong>${localTitle(i, lang)}</strong>${i.mandatory ? '' : html` <span class="r-small">(${T.optional})</span>`}${reasonFor(i) ? html`<div class="r-small">${reasonFor(i)}</div>` : ''}<div class="r-cite">${i.cites.map((c, k) => html`${k ? ' · ' : ''}${T.page} ${c.page} (${c.ref})`)}</div></td></tr>`,
+          (i) => html`<tr><td class="r-st r-${i.status}">${T.status[i.status] || i.status}</td><td><strong>${localTitle(i, lang)}</strong>${i.mandatory ? '' : html` <span class="r-small">(${T.optional})</span>`}${reasonFor(i) ? html`<div class="r-small">${reasonFor(i)}</div>` : ''}<div class="r-cite">${i.cites.map((c, k) => html`${k ? ' · ' : ''}${noteCite(T, c)}`)}</div></td></tr>`,
         )}</tbody></table></section>`
       : '';
   };

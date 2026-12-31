@@ -2,7 +2,8 @@ import { html, raw, form, field, input, select, textarea, button, linkBtn, table
 import { STAGES } from '../services/bids.js';
 import { VERDICT_LABEL } from '../services/checks.js';
 import { FIELD_NAMES } from '../extract/diff.js';
-import { featureOn } from '../config.js';
+import { config, featureOn } from '../config.js';
+import { MAX_PDF_PAGES } from '../extract/pdftext.js';
 import { MARKS, lineId, labelOf } from '../services/checklist.js';
 import { coverageBlock } from './coverage.js';
 import { FILE_KINDS } from '../extract/coverage.js';
@@ -55,18 +56,25 @@ export function list(ctx, { bids, status, q }) {
   ${table([tr(ctx, 'Bid number'), tr(ctx, 'Buyer'), tr(ctx, 'Bid closes'), labelMode ? 'Label and marks' : tr(ctx, 'Clients')], rows, { empty })}`;
 }
 
+const mb = (bytes) => Math.round(bytes / (1024 * 1024));
+/** The size limits of an upload, in words. Shown wherever files are chosen. */
+export const packLimits = () =>
+  `Limits: each PDF up to ${mb(config.maxUploadBytes)} MB and ${MAX_PDF_PAGES} pages; up to ${config.pack.maxFiles} files and ${mb(config.pack.maxTotalBytes)} MB in one upload. Only PDF files are read. A scanned page is not read and is listed as such.`;
+
 export function uploadPage(ctx, { usage, error = null }) {
-  return html`${pageHead(tr(ctx, 'Upload a bid'), { back: ['/bids', tr(ctx, 'Bids')], sub: 'Upload the bid document PDF you downloaded from GeM. If you upload a newer version of a bid you already have, Nivida treats it as a corrigendum and shows what changed.' })}
+  return html`${pageHead(tr(ctx, 'Upload a bid'), { back: ['/bids', tr(ctx, 'Bids')], sub: 'One bid pack is one bid: the main bid PDF you downloaded from GeM, the buyer’s attached files and any corrigendum. Upload them together, or add files later on the bid page. You get one checklist for the pack.' })}
   ${error ? notice(error, 'error') : ''}
   ${card(
     null,
     form(
       ctx,
       '/bids/new',
-      html`${field('Bid document (PDF)', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The "Bid Document" PDF from the bid page on GeM, up to 20 MB. Scanned (photographed) PDFs cannot be read. Upload the buyer\'s ATC and other attached files on the bid page afterwards.' })}
+      html`${field('Main bid PDF', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The "Bid Document" PDF from the bid page on GeM.' })}
+      ${field('Other files of this bid (optional)', input('others', '', { type: 'file', accept: 'application/pdf', multiple: true }), { hint: 'The buyer’s ATC file, specification, scope of work, and any corrigendum. Choose several files at once. The amended bid document of a corrigendum becomes a new version and you see what changed.' })}
+      <p class="limits small" id="pack-limits">${packLimits()}</p>
       ${featureOn('clientList') ? '' : field('Label for this bid (optional)', input('label', '', { max: 60, placeholder: 'Client A' }), { hint: 'Any words that tell you whose bid this is, such as "Client A". No client details are needed. Leave it empty and the bid is labelled "Client A".' })}
-      ${button('Read this bid', { cls: 'btn big' })}
-      <p class="muted small">${usage.plan === 'trial' ? `Free trial: ${usage.used} of ${usage.included} analyses used.` : `This month: ${usage.used} of ${usage.included} analyses used${usage.overage ? `, ${usage.overage} extra at ${inr(usage.overagePaise)} each` : ''}.`} Corrigenda and attachments are free.</p>`,
+      ${button('Read this bid pack', { cls: 'btn big' })}
+      <p class="muted small">${usage.plan === 'trial' ? `Free trial: ${usage.used} of ${usage.included} bid packs used.` : `This month: ${usage.used} of ${usage.included} bid packs used${usage.overage ? `, ${usage.overage} extra at ${inr(usage.overagePaise)} each` : ''}.`} A pack counts once, however many files or corrigenda it has.</p>`,
       { multipart: true },
     ),
   )}`;
@@ -91,7 +99,7 @@ export function requirementList(ctx, reqs, { showConditions = false } = {}) {
 /** Page and clause references; tapping them shows the quoted clause text. */
 function citeBlock(cites = []) {
   if (!cites.length) return '';
-  return html`<details class="cites"><summary>${cites.map((c, i) => html`${i ? ' · ' : ''}${cite(c)}`)}</summary>${cites.map((c) => html`<blockquote><span class="cite-ref">p.${c.page} · ${c.ref}</span>${c.quote}</blockquote>`)}</details>`;
+  return html`<details class="cites"><summary>${cites.map((c, i) => html`${i ? ' · ' : ''}${cite(c)}`)}</summary>${cites.map((c) => html`<blockquote><span class="cite-ref">${c.file ? `${c.file} · ` : ''}p.${c.page} · ${c.ref}</span>${c.quote}</blockquote>`)}</details>`;
 }
 
 function summaryFields(parsed) {
@@ -146,7 +154,7 @@ function labelChecklist(ctx, bid, cl, coverage) {
       ${l.detail ? html`<div class="muted small">${l.detail}</div>` : ''}
       ${l.note ? html`<div class="small mark-note">${l.by && !l.auto ? `${l.by}: ` : ''}${l.note}</div>` : ''}
       ${citeBlock(l.cites)}
-      ${l.locked ? html`<p class="small mark-note"><strong>This line stays at Check.</strong> It clears by itself when the file is uploaded and every page of it can be read. Use “Add a file” on this page.</p>` : form(
+      ${l.locked ? html`<p class="small mark-note"><strong>This line stays at Check.</strong> It clears by itself when the file is uploaded and every page of it can be read. Use “Add files to this pack” on this page.</p>` : form(
         ctx,
         `${base}/marks`,
         html`<input type="hidden" name="req_key" value="${l.key}">${input('note', l.marked && !l.auto ? l.note : '', { max: 300, placeholder: 'Your note (optional, shown on the client note)', label: `Note on “${l.title}”` })}
@@ -198,7 +206,7 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
   ${glance(ctx, bid, parsed)}
   ${notice(html`<strong>${tr(ctx, 'Verify before you submit')}.</strong> Nivida reads the bid automatically. Every item is cited to its page and clause — check the official document, attachments and any corrigendum before submitting.`, 'info')}
   ${closedButOpen ? notice(html`This bid closed on ${fmtDateTime(bid.bid_end_at)}. ${checklist ? 'When you are done with it,' : "Record each client's stage (submitted, won, lost), then"} ${form(ctx, `${base}/status`, html`<input type="hidden" name="status" value="closed">${button('move it to Closed', { cls: 'linklike' })}`, { cls: 'inline' })} so it leaves your open list.`, 'warn') : ''}
-  ${(parsed.warnings || []).map((w) => notice(html`${w}${/attach|separate file/i.test(w) ? html` <a href="#attachments">Upload attachments</a>` : ''}`, 'warn'))}
+  ${(parsed.warnings || []).map((w) => notice(html`${w}${/attach|separate file/i.test(w) ? html` <a href="#pack-files">Add them to this pack</a>` : ''}`, 'warn'))}
   ${
     conflict.conflict
       ? notice(
@@ -228,11 +236,20 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
         ${form(ctx, `${base}/versions`, html`${field('Amended bid PDF (corrigendum)', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: checklist ? 'Free. You see what changed, and your marks on lines that changed go back to Check.' : 'Free. You see what changed and every client is re-checked.' })}${button(tr(ctx, 'Upload corrigendum'), { cls: 'btn small' })}`, { multipart: true })}`,
       )}
       ${card(
-        checklist ? 'Add a file' : tr(ctx, 'Attachments'),
-        html`${parsed.attachments?.length ? html`<p class="small">The bid refers to: ${parsed.attachments.join(', ')}</p>` : ''}
-        ${attachments.length ? html`<ul class="plain">${attachments.map((a) => html`<li>${a.file_name || a.label} <span class="muted small">(${FILE_KINDS[a.kind] || FILE_KINDS.other}, ${a.pages} pages${a.parsed.scanned ? ', scanned — check by hand' : ''})</span></li>`)}</ul>` : ''}
-        ${form(ctx, `${base}/attachments`, html`${field('Attachment PDF', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The buyer\'s ATC, scope of work or specification file. Free.' })}${field('What is this file?', select('kind', [['', 'Work it out from the name'], ...Object.entries(FILE_KINDS).map(([k, v]) => [k, v.charAt(0).toUpperCase() + v.slice(1)])], ''), { hint: 'The buyer’s special terms stay at Check until the buyer’s ATC file is uploaded and read.' })}${field('Label', input('label', '', { max: 120, placeholder: 'e.g. Buyer ATC document' }))}${button(tr(ctx, 'Upload attachment'), { cls: 'btn small' })}`, { multipart: true })}`,
-        { id: 'attachments' },
+        'Files in this pack',
+        html`<p class="small muted">One pack is one bid: it counts once, however many files or corrigenda it has.</p>
+        <ul class="plain pack-files">
+          <li><strong>${coverage?.files[0]?.name || 'Main bid PDF'}</strong> <span class="muted small">(main bid PDF, ${doc.pages} pages${versions.length > 1 ? `, version ${bid.current_version}` : ''})</span></li>
+          ${attachments.map(
+            (a) => html`<li><strong>${a.name || a.file_name || a.label}</strong> <span class="muted small">(${a.pages} pages${a.parsed.scanned ? ', scanned — check by hand' : ''})</span>
+            ${form(ctx, `${base}/files/${a.id}/kind`, html`${select('kind', Object.entries(FILE_KINDS).map(([k, v]) => [k, v.charAt(0).toUpperCase() + v.slice(1)]), a.kind, { label: `What ${a.name || a.label} is` })}${button(tr(ctx, 'Save'), { cls: 'btn small ghost' })}`, { cls: 'kind-form' })}</li>`,
+          )}
+        </ul>
+        ${parsed.attachments?.length ? html`<p class="small">The bid refers to: ${parsed.attachments.join(', ')}</p>` : ''}
+        ${form(ctx, `${base}/files`, html`${field('Add files to this pack', input('files', '', { type: 'file', accept: 'application/pdf', multiple: true, required: true }), { hint: 'The buyer’s ATC file, specification, scope of work or a corrigendum. Choose several at once. Free. The amended bid document of a corrigendum becomes a new version.' })}<p class="limits small">${packLimits()}</p>${button('Add to this pack', { cls: 'btn small' })}`, { multipart: true })}
+        <details class="add-box"><summary>Add one file with your own label</summary>
+        ${form(ctx, `${base}/attachments`, html`${field('Attachment PDF', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The buyer\'s ATC, scope of work or specification file. Free.' })}${field('What is this file?', select('kind', [['', 'Work it out from the name'], ...Object.entries(FILE_KINDS).map(([k, v]) => [k, v.charAt(0).toUpperCase() + v.slice(1)])], ''), { hint: 'The buyer’s special terms stay at Check until the buyer’s ATC file is uploaded and read.' })}${field('Label', input('label', '', { max: 120, placeholder: 'e.g. Buyer ATC document' }))}${button(tr(ctx, 'Upload attachment'), { cls: 'btn small' })}`, { multipart: true })}</details>`,
+        { id: 'pack-files' },
       )}
       ${card(
         tr(ctx, 'Something wrong?'),
@@ -346,5 +363,5 @@ export function versionDiff(ctx, { bid, version, diff, labelMode = false }) {
   ${diff.atc.added.length ? card(`New ATC clauses (${diff.atc.added.length})`, html`<ul class="diff-list">${diff.atc.added.map((c) => html`<li><span class="cite">p.${c.page} · ATC ${c.no} ${c.category ? `(${c.category})` : ''}</span><br><ins>${c.text}</ins></li>`)}</ul>`) : ''}
   ${diff.atc.changed.length ? card(`Changed ATC clauses (${diff.atc.changed.length})`, html`<ul class="diff-list">${diff.atc.changed.map((c) => html`<li><span class="cite">p.${c.page} · ATC ${c.no}</span><br>${wordDiff(c.from, c.to)}<details class="cites"><summary>Full old and new text</summary><blockquote><span class="cite-ref">Before</span>${c.from}</blockquote><blockquote><span class="cite-ref">Now</span>${c.to}</blockquote></details></li>`)}</ul>`) : ''}
   ${diff.atc.removed.length ? card(`Removed ATC clauses (${diff.atc.removed.length})`, html`<ul class="diff-list">${diff.atc.removed.map((c) => html`<li><del>${c.text}</del></li>`)}</ul>`) : ''}
-  ${diff.attachmentsAdded.length ? card('New attachments referred to', html`<p>${diff.attachmentsAdded.join(', ')}</p><p class="small"><a href="/bids/${bid.id}#attachments">Upload them on the bid page</a> so they are checked too.</p>`) : ''}`;
+  ${diff.attachmentsAdded.length ? card('New attachments referred to', html`<p>${diff.attachmentsAdded.join(', ')}</p><p class="small"><a href="/bids/${bid.id}#pack-files">Add them to the pack on the bid page</a> so they are checked too.</p>`) : ''}`;
 }

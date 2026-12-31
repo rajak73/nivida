@@ -26,6 +26,12 @@ export const config = {
   sessionDays: int(env.SESSION_DAYS, 14),
   maxFormBytes: 256 * 1024,
   maxUploadBytes: int(env.MAX_UPLOAD_MB, 20) * 1024 * 1024,
+  // A bid pack (main bid PDF + attached files + corrigenda) uploaded in one go: how many files, and how large
+  // the whole upload may be. Each file is still held to MAX_UPLOAD_MB. Shown on the upload screen.
+  pack: {
+    maxFiles: int(env.PACK_MAX_FILES, 10),
+    maxTotalBytes: int(env.PACK_MAX_TOTAL_MB, 60) * 1024 * 1024,
+  },
 
   // Who runs this service (printed on our invoices, terms and privacy pages).
   operator: {

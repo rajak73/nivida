@@ -134,3 +134,17 @@ The program never opens a link and never downloads a file. Links to the portal's
 - [ ] **A person must re-run this on real bid packs** (main PDF with its ATC, specification and scope files, as downloaded by hand) and read the block against the bid page: are all the buyer's files found, and is each one matched to the right upload? It has been tested with small made-up PDFs and with the four bid PDFs in `test/fixtures` only.
 - Files read before this check existed show "pages were not checked for scans". Uploading the same file again fills the facts in. (An engineer can do it for every stored file with `reparseAll` in `src/services/bids.js`; no script calls it yet.)
 
+## 12. Bid packs
+
+One bid is one pack: the main bid PDF, any number of the buyer's other files and any number of corrigenda. They can be uploaded together on "Upload a bid" or added later on the bid page ("Files in this pack").
+
+- **One checklist per pack.** Lines read from an attached file sit in the same checklist as lines from the main bid PDF.
+- **Every line cites file name and page.** The file name is the name the file was uploaded under; a second file with the same name is shown as "name (2)".
+- **A pack counts once** against the plan's allowance, however many files or corrigenda it has. It is counted when its main bid PDF is first read, by bid number: the same bid number uploaded again (for example after the bid was archived) is not counted a second time.
+- **How each added file is sorted.** The amended bid document of the same bid becomes a new version and opens the "what changed" page. The bid document of another bid is not added, and the page says so. Every other PDF becomes a file of the pack; what it is (ATC, specification, scope of work, BOQ, corrigendum, other) is guessed from its name and can be corrected on the bid page. A corrigendum that came as a separate notice (it names the bid but does not carry the bid details) is kept as a file with a checklist line "Read the corrigendum"; it never replaces the bid document.
+- **Limits, shown on the upload screen:** each PDF up to `MAX_UPLOAD_MB` (20) and 120 pages; up to `PACK_MAX_FILES` (10) files and `PACK_MAX_TOTAL_MB` (60) in one upload. Only PDF files are read. More files can be added in a second upload.
+
+- [ ] **Check the limits on the real server.** `deploy/Caddyfile.template` lets 61 MB through to match the 60 MB default; if you change `PACK_MAX_TOTAL_MB`, change `max_size` there too, or the limit shown on the upload screen will not be true. Upload one pack close to the limit on the real server and watch memory (the whole upload is held in memory while it is read).
+- [ ] **A person must try real packs** (several files of one bid, downloaded by hand): is each file sorted correctly, and does each line name the right file and page?
+- Clauses read from an attached file are often classed as contract conditions and sit behind "Show contract conditions" on the checklist. Whether they belong in the special-terms section is part of the planned work on missed items; nothing was changed here.
+

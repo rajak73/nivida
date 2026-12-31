@@ -189,7 +189,7 @@ test('the checklist starts with the block, and special terms cannot be Go while 
   s = sectionMark(db, bid.id);
   assert.equal(s.special.mark, 'check');
   const locked = s.special.lines.find((l) => l.locked);
-  assert.deepEqual(locked.cites.map((c) => [c.ref, c.page]), [['atc annexure.pdf', 2]], 'the reason cites the file and the page');
+  assert.deepEqual(locked.cites.map((c) => [c.file, c.page]), [['atc annexure.pdf', 2]], 'the reason cites the file and the page');
 
   // A file that is not an ATC file does not hold the special terms back, but its unread page is still listed.
   const { db: db2, handle: h2 } = makeApp();

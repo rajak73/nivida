@@ -138,6 +138,9 @@ export function noteActions({ text, lang, phone = '', back = null }) {
 
 const bidNo = (bid) => bid.bid_number || `#${bid.id}`;
 
+/** Where a line of a note comes from: file name, page, and the row or clause. */
+export const noteCite = (T, c) => `${c.file ? `${c.file}, ` : ''}${T.page} ${c.page} (${c.ref})`;
+
 function overallText(T, checklist) {
   const n = checklist.mark === 'go' ? 0 : checklist.counts[checklist.mark];
   return T.overall[checklist.mark](n);
@@ -169,7 +172,7 @@ export function packNote(ctx, { firm, bid, checklist, lang, coverage = null }) {
   const T = noteStrings(lang);
   const text = packNoteText({ firm, bid, checklist, lang });
   const anyAi = checklist.lines.some((l) => l.source === 'ai');
-  const row = (l) => html`<tr><td class="r-st r-m-${l.mark}">${T.mark[l.mark]}</td><td><strong>${localTitle(l, lang)}</strong>${l.mandatory ? '' : html` <span class="r-small">(${T.optional})</span>`}${l.source === 'ai' ? html` <span class="r-small">[${T.aiTag}]</span>` : ''}${l.detail ? html`<div class="r-small" lang="en">${l.detail}</div>` : ''}${l.note && !l.auto ? html`<div class="r-small">${T.ourNote}: ${l.note}</div>` : ''}<div class="r-cite">${l.cites.map((c, k) => html`${k ? ' · ' : ''}${T.page} ${c.page} (${c.ref})`)}</div></td></tr>`;
+  const row = (l) => html`<tr><td class="r-st r-m-${l.mark}">${T.mark[l.mark]}</td><td><strong>${localTitle(l, lang)}</strong>${l.mandatory ? '' : html` <span class="r-small">(${T.optional})</span>`}${l.source === 'ai' ? html` <span class="r-small">[${T.aiTag}]</span>` : ''}${l.detail ? html`<div class="r-small" lang="en">${l.detail}</div>` : ''}${l.note && !l.auto ? html`<div class="r-small">${T.ourNote}: ${l.note}</div>` : ''}<div class="r-cite">${l.cites.map((c, k) => html`${k ? ' · ' : ''}${noteCite(T, c)}`)}</div></td></tr>`;
   const sec = (x) =>
     x.lines.length
       ? html`<section class="r-sec"><h2>${T.sections[x.id] || x.title} <span class="r-count">(${x.lines.length})</span></h2><table class="r-table"><tbody>${[...x.lines].sort((a, b) => Number(b.mandatory) - Number(a.mandatory)).map(row)}</tbody></table></section>`

@@ -106,7 +106,8 @@ export function pager(base, page, hasNext) {
   return html`<nav class="pager" aria-label="Pages">${page > 1 ? html`<a href="${base}${sep}page=${page - 1}">← Newer</a>` : html`<span></span>`}${hasNext ? html`<a href="${base}${sep}page=${page + 1}">Older →</a>` : ''}</nav>`;
 }
 
-export const cite = (c) => html`<span class="cite" title="${c.quote || ''}">p.${c.page} · ${c.ref}</span>`;
+/** Where a line comes from: the file it is in, the page, and the row or clause. */
+export const cite = (c) => html`<span class="cite" title="${c.quote || ''}">${c.file ? html`<span class="cite-file">${c.file}</span> · ` : ''}p.${c.page} · ${c.ref}</span>`;
 
 /** Text only screen readers hear (e.g. what a coloured dot means). */
 export const srOnly = (text) => html`<span class="sr-only">${text}</span>`;

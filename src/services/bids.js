@@ -49,8 +49,7 @@ export async function ingestDocument(db, data, filename, { kind = 'bid' } = {}) 
     if (e instanceof PdfError) throw invalid(e.message);
     throw e;
   }
-  const gem = parseGemBid(extracted);
-  const parsed = gem.isGem ? gem : parseGenericDoc(extracted);
+  const parsed = parseAny(extracted);
   const coverage = JSON.stringify(docCoverage(extracted, { isGem: parsed.isGem }));
   if (cached) {
     // Read before the coverage check existed: the same bytes uploaded again fill it in. Nothing else changes.
@@ -67,6 +66,23 @@ export async function ingestDocument(db, data, filename, { kind = 'bid' } = {}) 
       .run(sha, file.id, parsed.isGem ? kind : 'attachment', parsed.bidNumber, extracted.numPages, parsed.parser, JSON.stringify(parsed), JSON.stringify(reqs), aiEnabled() && parsed.atc?.length ? 'none' : 'skipped', coverage, nowIso());
     return hydrate(db.prepare('SELECT * FROM bid_docs WHERE id = ?').get(Number(r.lastInsertRowid)));
   });
+}
+
+/**
+ * Read a PDF as a GeM bid document or, failing that, as a plain document (attached ATC, scope of work,
+ * a corrigendum notice). A file that only mentions a bid number, with none of the bid's own details, is not a
+ * bid document: read as one it would yield nothing, so its paragraphs are read as clauses instead.
+ */
+function parseAny(extracted) {
+  const gem = parseGemBid(extracted);
+  if (gem.isGem && (bidDates(gem).bidEnd || Object.keys(gem.fields || {}).length >= 3)) return gem;
+  const plain = parseGenericDoc(extracted);
+  // Kept so that a notice can be sorted: the bid it names, and whether its first page is headed "Corrigendum".
+  plain.mentionsBid = gem.bidNumber || null;
+  // The wording of a GeM bid page with no bid number and no details on it: said so when it is uploaded as a bid.
+  plain.gemWordingOnly = gem.isGem && !gem.bidNumber;
+  plain.saysCorrigendum = extracted.pages.slice(0, 1).some((p) => p.lines.slice(0, 12).some((l) => /^\W*(corrigendum|addendum)\b/i.test(l.en || l.text)));
+  return plain;
 }
 
 function hydrate(row) {
@@ -92,8 +108,7 @@ export async function reparseAll(db, readFileFn) {
     const data = readFileFn(row.file_id);
     if (!data) continue;
     const extracted = await extractPdf(data);
-    const gem = parseGemBid(extracted);
-    const parsed = gem.isGem ? gem : parseGenericDoc(extracted);
+    const parsed = parseAny(extracted);
     db.prepare('UPDATE bid_docs SET parser = ?, parsed = ?, requirements = ?, bid_number = ?, coverage = ? WHERE id = ?').run(parsed.parser, JSON.stringify(parsed), JSON.stringify(buildRequirements(parsed)), parsed.bidNumber, JSON.stringify(docCoverage(extracted, { isGem: parsed.isGem })), row.id);
     n++;
   }
@@ -122,6 +137,8 @@ export function currentDoc(db, bid) {
   return v ? bidDoc(db, v.bid_doc_id) : null;
 }
 
+const NO_BID_NUMBER = 'Nivida could not find the bid number (GEM/…/B/…) in this PDF. Upload the bid document exactly as downloaded from GeM.';
+
 /**
  * Upload a bid PDF. New bid number -> new bid (metered). Known bid number -> new version (corrigendum).
  * Returns { bid, created, versioned, duplicate, diff }.
@@ -129,19 +146,24 @@ export function currentDoc(db, bid) {
 export async function uploadBid(db, actor, data, filename, origin = config.publicUrl) {
   assertCanWrite(actor.firm);
   const doc = await ingestDocument(db, data, filename);
-  if (!doc.parsed.isGem) throw invalid('This does not look like a GeM bid document. To add an attached ATC or scope-of-work file, open the bid and use "Add attachment".');
-  if (!doc.bid_number) throw invalid('Nivida could not find the bid number (GEM/…/B/…) in this PDF. Upload the bid document exactly as downloaded from GeM.');
+  if (!doc.parsed.isGem && doc.parsed.gemWordingOnly) throw invalid(NO_BID_NUMBER);
+  if (!doc.parsed.isGem) throw invalid('This does not look like a GeM bid document. The main bid PDF is the “Bid Document” from the bid page. Attached ATC, specification or scope-of-work files go under “Other files of this bid”.');
+  if (!doc.bid_number) throw invalid(NO_BID_NUMBER);
   const existing = doc.bid_number ? db.prepare("SELECT * FROM bids WHERE firm_id = ? AND bid_number = ? AND status != 'archived'").get(actor.firm.id, doc.bid_number) : null;
   if (existing) {
     const cur = currentDoc(db, existing);
     if (cur && cur.id === doc.id) return { bid: existing, duplicate: true };
+    if (notAmendedBid(doc, cur)) throw invalid(NOT_AMENDED_BID);
     const diff = addVersion(db, actor, existing, doc, origin, null, filename);
     return { bid: getBid(db, actor, existing.id), versioned: true, diff };
   }
-  checkAnalysisAllowed(db, actor.firm);
+  // A pack counts once against any quota, however many files or corrigenda it has, and however often it is
+  // uploaded: a bid number this firm was already counted for (for example an archived bid) is not counted again.
+  const counted = !!db.prepare('SELECT 1 FROM usage_events e JOIN bid_docs d ON d.id = e.bid_doc_id WHERE e.firm_id = ? AND d.bid_number = ? LIMIT 1').get(actor.firm.id, doc.bid_number);
+  if (!counted) checkAnalysisAllowed(db, actor.firm);
   const s = bidSummaryFields(doc.parsed);
   const bid = tx(db, () => {
-    meterAnalysis(db, actor.firm, doc.id);
+    if (!counted) meterAnalysis(db, actor.firm, doc.id);
     const now = nowIso();
     const r = db
       .prepare(
@@ -208,12 +230,74 @@ export async function uploadVersion(db, actor, bidId, data, filename, origin) {
   assertCanWrite(actor.firm);
   const bid = getBid(db, actor, bidId);
   const doc = await ingestDocument(db, data, filename);
-  if (!doc.parsed.isGem) throw invalid('This is not a GeM bid document. Use "Add attachment" for ATC or scope-of-work files.');
+  if (!doc.parsed.isGem) throw invalid('This is not a GeM bid document. Use “Add files to this pack” for an ATC or scope-of-work file, or for a corrigendum that came as a separate notice.');
   // A corrigendum is the same bid: the numbers must match (otherwise a different bid would be analysed for free).
   if (!doc.bid_number || doc.bid_number !== bid.bid_number) throw invalid(doc.bid_number ? `This PDF is for ${doc.bid_number}, not ${bid.bid_number || 'this bid'}. Upload it as a new bid instead.` : 'Nivida could not find the bid number in this PDF. A corrigendum must be the amended bid document of the same bid.');
   const cur = currentDoc(db, bid);
   if (cur?.id === doc.id) return { duplicate: true };
+  if (notAmendedBid(doc, cur)) throw invalid(NOT_AMENDED_BID);
   return { diff: addVersion(db, actor, bid, doc, origin, null, filename) };
+}
+
+/**
+ * A full bid document carries the bid's own details (its closing date). A corrigendum notice often carries only
+ * the bid number: taken as a new version it would wipe the dates of the bid. It is kept as a file to read instead.
+ */
+export const isFullBidDocument = (doc) => !!doc?.parsed?.isGem && !!bidDates(doc.parsed).bidEnd;
+const notAmendedBid = (doc, cur) => !isFullBidDocument(doc) && isFullBidDocument(cur);
+const NOT_AMENDED_BID = 'This PDF carries the bid number but not the bid details (closing date), so it is not the amended bid document. Add it under “Add files to this pack”: it is then kept as a corrigendum notice to read.';
+
+/**
+ * Add any number of files to a bid pack, together or later. Each file is sorted by what it is:
+ *  - the amended bid document of the same bid  -> a new version (corrigendum), with the "what changed" page;
+ *  - a bid document of another bid             -> not added, and the result says so;
+ *  - anything else                             -> another file of the pack (ATC, specification, scope of work,
+ *                                                 corrigendum notice...), its kind worked out from its name.
+ * Files never count against a quota: the pack was counted once, when its main bid PDF was first read.
+ * Returns { versions, attachments, duplicates, skipped: [{ name, reason }] }.
+ */
+export async function addPackFiles(db, actor, bidId, files, origin = config.publicUrl) {
+  assertCanWrite(actor.firm);
+  const out = { versions: 0, attachments: 0, duplicates: 0, skipped: [] };
+  for (const f of files) {
+    const name = cleanFileName(f.filename) || 'file';
+    try {
+      const bid = getBid(db, actor, bidId); // read again each time: an earlier file may have added a version
+      const doc = await ingestDocument(db, f.data, f.filename);
+      const isBidDoc = !!doc.parsed.isGem && !!doc.bid_number;
+      const sameBid = isBidDoc && doc.bid_number === bid.bid_number;
+      if (isBidDoc && !sameBid) {
+        out.skipped.push({ name, reason: `it is the document of another bid (${doc.bid_number})` });
+        continue;
+      }
+      if (sameBid && !notAmendedBid(doc, currentDoc(db, bid))) {
+        if (db.prepare('SELECT 1 FROM bid_versions WHERE bid_id = ? AND bid_doc_id = ?').get(bid.id, doc.id)) out.duplicates++;
+        else {
+          addVersion(db, actor, bid, doc, origin, null, f.filename);
+          out.versions++;
+        }
+        continue;
+      }
+      const r = await addAttachment(db, actor, bid.id, f.data, f.filename, '', sameBid ? 'corrigendum' : '');
+      if (r.duplicate) out.duplicates++;
+      else out.attachments++;
+    } catch (e) {
+      if (!(e instanceof AppError) || e.status >= 500) throw e;
+      out.skipped.push({ name, reason: e.message });
+    }
+  }
+  return out;
+}
+
+/** Say what an attached file is (FILE_KINDS). The checklist is worked out again: the kind decides what the file is matched to. */
+export function setAttachmentKind(db, actor, bidId, attachmentId, kind) {
+  assertCanWrite(actor.firm);
+  const bid = getBid(db, actor, bidId);
+  if (!Object.hasOwn(FILE_KINDS, String(kind))) throw invalid('Choose what this file is.');
+  const r = db.prepare('UPDATE bid_attachments SET kind = ? WHERE id = ? AND bid_id = ?').run(String(kind), Number(attachmentId), bid.id);
+  if (!r.changes) throw notFound('File');
+  recheckBid(db, bid);
+  audit(db, actor, 'bid.attachment.kind', 'bid', bid.id, { kind });
 }
 
 /**
@@ -226,7 +310,9 @@ export async function addAttachment(db, actor, bidId, data, filename, label, kin
   const doc = await ingestDocument(db, data, filename, { kind: 'attachment' });
   if (db.prepare('SELECT 1 FROM bid_attachments WHERE bid_id = ? AND bid_doc_id = ?').get(bid.id, doc.id)) return { duplicate: true, doc };
   const fileName = cleanFileName(filename);
-  const what = Object.hasOwn(FILE_KINDS, String(kind)) ? String(kind) : guessKind(`${label || ''} ${fileName || ''}`);
+  let what = Object.hasOwn(FILE_KINDS, String(kind)) ? String(kind) : guessKind(`${label || ''} ${fileName || ''}`);
+  // A notice headed "Corrigendum" is one, whatever its file is called.
+  if (what === 'other' && !Object.hasOwn(FILE_KINDS, String(kind)) && doc.parsed.saysCorrigendum) what = 'corrigendum';
   tx(db, () => {
     db.prepare('INSERT INTO bid_attachments (bid_id, bid_doc_id, label, file_name, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(bid.id, doc.id, String(label || fileName || 'Attachment').slice(0, 120), fileName, what, nowIso());
     recheckBid(db, bid);
@@ -237,57 +323,69 @@ export async function addAttachment(db, actor, bidId, data, filename, label, kin
 
 export function attachmentsOf(db, bidId) {
   return db
-    .prepare('SELECT a.*, d.pages, d.parsed, d.coverage FROM bid_attachments a JOIN bid_docs d ON d.id = a.bid_doc_id WHERE a.bid_id = ? ORDER BY a.id')
+    .prepare('SELECT a.*, d.pages, d.parsed, d.coverage, d.requirements AS requirements_json, d.ai_result FROM bid_attachments a JOIN bid_docs d ON d.id = a.bid_doc_id WHERE a.bid_id = ? ORDER BY a.id')
     .all(bidId)
     .map((a) => ({ ...a, parsed: JSON.parse(a.parsed), coverage: a.coverage ? JSON.parse(a.coverage) : null, kind: a.kind || guessKind(`${a.label || ''} ${a.file_name || ''}`) }));
 }
 
 /**
- * "What we read and did not read" for one bid: every uploaded file with its pages, every other file the main
- * bid PDF names (uploaded or not), every page that was not read, and why the buyer's special terms cannot be Go.
+ * The files of one bid pack under the names they are shown and cited by: the name each was uploaded under.
+ * Two files of one pack may carry the same name, so a second one gets " (2)": a cite must say which file it means.
  */
-export function coverageOf(db, bid, doc = currentDoc(db, bid)) {
-  if (!doc) return null;
+export function packFiles(db, bid) {
   const v = db.prepare('SELECT file_name FROM bid_versions WHERE bid_id = ? AND version_no = ?').get(bid.id, bid.current_version);
   const used = new Set();
-  // Two files of one bid may carry the same name; the block must still say which is which.
   const unique = (name) => {
     let n = name;
     for (let k = 2; used.has(n.toLowerCase()); k++) n = `${name} (${k})`;
     used.add(n.toLowerCase());
     return n;
   };
-  const main = { name: unique(v?.file_name || 'Main bid PDF'), pages: doc.pages, coverage: doc.coverage };
-  const attachments = attachmentsOf(db, bid.id).map((a) => ({ name: unique(a.file_name || a.label || 'Attachment'), kind: a.kind, pages: a.pages, coverage: a.coverage }));
+  const main = unique(v?.file_name || 'Main bid PDF');
+  return { main, attachments: attachmentsOf(db, bid.id).map((a) => ({ ...a, name: unique(a.file_name || a.label || 'Attachment') })) };
+}
+
+/**
+ * "What we read and did not read" for one bid: every uploaded file with its pages, every other file the main
+ * bid PDF names (uploaded or not), every page that was not read, and why the buyer's special terms cannot be Go.
+ */
+export function coverageOf(db, bid, doc = currentDoc(db, bid), files = packFiles(db, bid)) {
+  if (!doc) return null;
+  const main = { name: files.main, pages: doc.pages, coverage: doc.coverage };
+  const attachments = files.attachments.map((a) => ({ name: a.name, kind: a.kind, pages: a.pages, coverage: a.coverage }));
   return packCoverage({ main, attachments, versions: bid.current_version, minChars: config.coverage.minPageChars });
 }
 
-/** All requirements for a bid: current version + uploaded attachments (+ AI results), merged by key. */
+/**
+ * All requirements of a bid pack: the current bid document + every other uploaded file (+ AI results), merged
+ * by key into one list. Every cite carries the name of the file it is in and the page.
+ */
 export function requirementsForBid(db, bid) {
   const doc = currentDoc(db, bid);
   if (!doc) return [];
-  const merged = doc.requirements.map((r) => ({ ...r, cites: [...r.cites] }));
-  const add = (r, sourceLabel) => {
+  const files = packFiles(db, bid);
+  const merged = doc.requirements.map((r) => ({ ...r, cites: r.cites.map((c) => ({ ...c, file: files.main })) }));
+  const add = (r, sourceLabel, file) => {
     const found = merged.find((m) => m.key === r.key);
-    const cites = r.cites.map((c) => ({ ...c, ref: sourceLabel ? `${sourceLabel}: ${c.ref}` : c.ref }));
+    const cites = r.cites.map((c) => ({ ...c, file, ref: sourceLabel ? `${sourceLabel}: ${c.ref}` : c.ref }));
     if (found) {
       for (const c of cites) found.cites.push(c);
       found.mandatory = found.mandatory || r.mandatory;
       if (r.source === 'ai') found.aiConfirmed = true; // the AI reader found it too
     } else merged.push({ ...r, key: r.group === 'review' || r.group === 'conditions' ? `${r.key}@${sourceLabel}` : r.key, cites });
   };
-  const atts = db.prepare('SELECT a.label, d.requirements, d.parsed, d.ai_result FROM bid_attachments a JOIN bid_docs d ON d.id = a.bid_doc_id WHERE a.bid_id = ?').all(bid.id);
+  const atts = files.attachments;
   for (const a of atts) {
-    for (const r of JSON.parse(a.requirements)) add(r, a.label);
+    for (const r of JSON.parse(a.requirements_json)) add(r, a.label, a.name);
     const ai = a.ai_result ? JSON.parse(a.ai_result) : null;
-    if (ai?.requirements) for (const r of ai.requirements) add({ ...r, source: 'ai' }, a.label);
+    if (ai?.requirements) for (const r of ai.requirements) add({ ...r, source: 'ai' }, a.label, a.name);
   }
-  if (doc.ai?.requirements) for (const r of doc.ai.requirements) add({ ...r, source: 'ai' }, null);
+  if (doc.ai?.requirements) for (const r of doc.ai.requirements) add({ ...r, source: 'ai' }, null, files.main);
   // The "read the attachments" item becomes informational only when every file the bid refers to was uploaded
   // and could be read. A scanned (text-less) upload, or a missing second file, keeps the client at "Check".
   const att = merged.find((m) => m.key === 'attachments');
-  const readable = atts.filter((a) => !JSON.parse(a.parsed).scanned);
-  const scanned = atts.filter((a) => JSON.parse(a.parsed).scanned);
+  const readable = atts.filter((a) => !a.parsed.scanned);
+  const scanned = atts.filter((a) => a.parsed.scanned);
   const referenced = new Set((doc.parsed.attachments || []).map((x) => String(x).toLowerCase())).size;
   if (att && atts.length) {
     if (readable.length >= referenced && !scanned.length) {
@@ -301,7 +399,7 @@ export function requirementsForBid(db, bid) {
   }
   // The buyer's special terms cannot be Go while an ATC file is missing or has pages that were not read.
   // This line is locked: it stays at Check and no mark or override clears it. Uploading the file does.
-  const cov = coverageOf(db, bid, doc);
+  const cov = coverageOf(db, bid, doc, files);
   if (cov?.specialTerms.length)
     merged.push({
       key: 'review:coverage',
@@ -312,14 +410,31 @@ export function requirementsForBid(db, bid) {
       docTypes: [],
       mandatory: true,
       locked: true,
-      cites: cov.specialTerms.map((x) => ({ page: x.page, ref: x.file, quote: x.text })),
+      cites: cov.specialTerms.map((x) => ({ file: x.file, page: x.page, ref: 'not read', quote: x.text })),
       confidence: 'high',
       source: 'coverage',
       exemptions: {},
       params: {},
     });
   for (const a of scanned)
-    merged.push({ key: `review:scan:${a.label}`, group: 'review', title: `Read "${a.label}" by hand: it is a scan and was not read`, detail: '', check: { type: 'review' }, docTypes: [], mandatory: true, cites: [{ page: 1, ref: a.label, quote: 'Scanned PDF (no text layer)' }], confidence: 'low', source: 'attachment', exemptions: {}, params: {} });
+    merged.push({ key: `review:scan:${a.label}`, group: 'review', title: `Read "${a.label}" by hand: it is a scan and was not read`, detail: '', check: { type: 'review' }, docTypes: [], mandatory: true, cites: [{ file: a.name, page: 1, ref: a.label, quote: 'Scanned PDF (no text layer)' }], confidence: 'low', source: 'attachment', exemptions: {}, params: {} });
+  // A corrigendum that came as a separate notice (not as the amended bid document) changes nothing here by
+  // itself: dates and terms still come from the bid document. So it is always a line to read, at Check.
+  for (const a of atts.filter((x) => x.kind === 'corrigendum'))
+    merged.push({
+      key: `review:corrigendum:${a.name}`,
+      group: 'review',
+      title: `Read the corrigendum “${a.name}”`,
+      detail: 'It was uploaded as a separate notice, not as the amended bid document. The dates and terms in this checklist come from the bid document and may be changed by this notice.',
+      check: { type: 'review' },
+      docTypes: [],
+      mandatory: true,
+      cites: [{ file: a.name, page: 1, ref: 'corrigendum notice', quote: '' }],
+      confidence: 'low',
+      source: 'attachment',
+      exemptions: {},
+      params: {},
+    });
   return merged;
 }
 

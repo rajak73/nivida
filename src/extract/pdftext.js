@@ -50,7 +50,9 @@ export function englishOnly(text) {
  * web links placed on the page. Both feed the "what we read and did not read" block (coverage.js).
  * A link is only recorded. Nothing is ever fetched.
  */
-export async function extractPdf(buffer, { maxPages = 120 } = {}) {
+export const MAX_PDF_PAGES = 120;
+
+export async function extractPdf(buffer, { maxPages = MAX_PDF_PAGES } = {}) {
   const { getDocument } = await pdfjs();
   const data = new Uint8Array(buffer.buffer ? buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) : buffer);
   if (data.length < 8 || String.fromCharCode(...data.slice(0, 5)) !== '%PDF-') throw new PdfError('This file is not a PDF.');
@@ -157,7 +159,7 @@ let active = 0;
 const waiting = [];
 
 /** Same result as extractPdf(), read in a worker thread with a hard time limit; at most two at once. */
-export async function extractPdfIsolated(buffer, { maxPages = 120, timeoutMs = 60_000 } = {}) {
+export async function extractPdfIsolated(buffer, { maxPages = MAX_PDF_PAGES, timeoutMs = 60_000 } = {}) {
   if (active >= MAX_WORKERS) await new Promise((r) => waiting.push(r));
   active++;
   try {

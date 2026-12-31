@@ -303,6 +303,11 @@ mark.ph { background: var(--warn-soft); color: var(--warn); font-weight: 700; pa
 .r-v-no_go { background: #fde9e7; color: #b42318; }
 .r-v-check { background: #fff3dc; color: #9a5b00; }
 .r-foot { margin-top: 18px; border-top: 1px solid #ccc; padding-top: 8px; font-size: 0.85rem; color: #444; }
+.limits { color: var(--ink-2, #444); background: #f4f6f8; border-radius: 6px; padding: 6px 10px; margin: 6px 0 10px; }
+.pack-files li { padding: 4px 0; overflow-wrap: anywhere; }
+.kind-form { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.kind-form select { width: auto; flex: 1 1 140px; }
+.cite-file { font-weight: 600; }
 /* "What we read and did not read" */
 .cov { border: 1px solid var(--line-2, #d5d9e0); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; background: #fafbfc; font-size: 0.92rem; }
 .cov .cov-title { font-size: 1.02rem; margin: 0 0 6px; border: 0; padding: 0; }

@@ -2,8 +2,9 @@
 {{SITE_DOMAIN}} {
 	encode gzip
 	reverse_proxy 127.0.0.1:3000
-	# Bid PDFs and vault documents are capped at 20 MB by the app.
+	# A bid pack (several PDFs in one upload) may be up to PACK_MAX_TOTAL_MB (60 MB) in all. The app holds each
+	# file to 20 MB and every other address to its own smaller limit. Raise this if you raise PACK_MAX_TOTAL_MB.
 	request_body {
-		max_size 21MB
+		max_size 61MB
 	}
 }

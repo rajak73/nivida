@@ -10,10 +10,10 @@ import { runReminders, syncExpiryDeadlines } from './services/deadlines.js';
 import { runDailyJobs } from './services/jobs.js';
 import { processAiQueue, recoverStuckAiRuns } from './extract/ai.js';
 import { recheckBidsUsingDoc } from './services/bids.js';
+import { bodyLimit } from './web/limits.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
-const MULTIPART_LIMITED = /^\/(clients\/\d+\/documents|documents\/\d+\/edit|clients\/import|bids\/new|bids\/\d+\/(versions|attachments))\/?$/;
 
 /** Static files: an exact-name whitelist built at startup (no path handling, no traversal). */
 function loadStatic() {
@@ -54,7 +54,7 @@ export function createServer(handle) {
         }
       }
       const multipart = String(req.headers['content-type'] || '').toLowerCase().startsWith('multipart/form-data');
-      const limit = multipart && MULTIPART_LIMITED.test(path) ? config.maxUploadBytes + 64 * 1024 : config.maxFormBytes;
+      const limit = bodyLimit(path, multipart, config);
       if (Number(req.headers['content-length'] || 0) > limit) {
         sendPlain(res, 413, 'This upload is too large.');
         return req.destroy();
