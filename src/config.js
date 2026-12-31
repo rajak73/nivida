@@ -86,9 +86,27 @@ export const config = {
     aiTrainingLine: { en: env.OFFER_AI_TRAINING_LINE || '', hi: env.OFFER_AI_TRAINING_LINE_HI || '', 'hi-latn': env.OFFER_AI_TRAINING_LINE_HI_LATN || '' },
   },
 
+  // Three parts of the product that are switched off unless a setting turns them on. Nothing is deleted:
+  // the code and any data already stored stay, the pages are only not offered. With the client list off, a bid
+  // needs only a free-text label such as "Client A" (src/services/checklist.js).
+  features: {
+    contracts: bool(env.FEATURE_CONTRACTS, false),
+    invoices: bool(env.FEATURE_INVOICES, false),
+    clientList: bool(env.FEATURE_CLIENT_LIST, false),
+  },
+
   // Post-award: default buyer payment window after CRAC when the bid does not state one (verify against current GeM GTC).
   defaultPaymentDays: int(env.DEFAULT_PAYMENT_DAYS, 10),
 };
+
+/**
+ * Is a switched part on? Contracts and invoices are kept per client, so they also need the client list.
+ * Read at request time, so a changed setting needs only a restart and tests can flip it.
+ */
+export function featureOn(name, c = config) {
+  if (name === 'clientList') return !!c.features.clientList;
+  return !!c.features[name] && !!c.features.clientList;
+}
 
 /** Problems that must be fixed before a real launch. The server refuses to start with any of them. */
 export function productionConfigProblems(c = config) {
@@ -103,6 +121,7 @@ export function productionConfigProblems(c = config) {
   if (!['msg91', '2factor'].includes(c.sms.provider) || !c.sms.key) p.push('SMS_PROVIDER (msg91 or 2factor) and SMS_API_KEY are required for seller consent OTPs');
   if (!c.email.provider) p.push('EMAIL_PROVIDER (resend or webhook) is required for password resets and reminders');
   if (c.ai.enabled && !c.ai.apiKey) p.push('AI_ATC_ENABLED is on but ANTHROPIC_API_KEY is missing');
+  for (const k of ['contracts', 'invoices']) if (c.features?.[k] && !c.features.clientList) p.push(`FEATURE_${k.toUpperCase()} is on but FEATURE_CLIENT_LIST is off: ${k} are kept per client, so switch the client list on too or switch ${k} off`);
   // The new offer page must not go out with a placeholder in it, or promising what is not built.
   if (c.offer?.v2) p.push(...offerProblems(c));
   return p;

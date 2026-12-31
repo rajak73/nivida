@@ -207,40 +207,45 @@ export function updateMe(db, actor, { name, phone, lang, waOptIn }) {
 
 export function updateFirmProfile(db, actor, f) {
   requireOwner(actor);
+  // A field that the form did not send keeps its stored value: the settings form hides the fields of
+  // switched-off parts (invoices, client reports), and hiding a field must never erase it.
+  const cur = db.prepare('SELECT * FROM firms WHERE id = ?').get(actor.firm.id);
+  const sent = (k) => f[k] !== undefined;
+  const val = (k) => (sent(k) ? f[k] : cur[k]);
   const name = String(f.name || '').trim();
   if (name.length < 2) throw invalid('Enter the firm name.');
-  let gstin = String(f.gstin || '').trim().toUpperCase() || null;
-  let stateCode = String(f.state_code || '').trim() || null;
-  if (gstin) {
+  let gstin = String(val('gstin') || '').trim().toUpperCase() || null;
+  let stateCode = String(val('state_code') || '').trim() || null;
+  if (gstin && (sent('gstin') || sent('state_code'))) {
     const v = validateGstin(gstin);
     if (!v.ok) throw invalid(v.error || 'That GSTIN is not valid.');
     gstin = v.gstin || gstin;
     stateCode = gstin.slice(0, 2);
   }
   if (stateCode && !isStateCode(stateCode)) throw invalid('Choose a state.');
-  const upi = String(f.upi_vpa || '').trim();
+  const upi = String(val('upi_vpa') || '').trim();
   if (upi && !/^[a-z0-9._-]{2,256}@[a-z][a-z0-9.-]{1,63}$/i.test(upi)) throw invalid('That UPI ID does not look right (example: name@okhdfcbank).');
-  const prefix = String(f.invoice_prefix || 'INV').trim().toUpperCase();
+  const prefix = String(val('invoice_prefix') || 'INV').trim().toUpperCase();
   if (!/^[A-Z0-9-]{1,8}$/.test(prefix)) throw invalid('Invoice prefix: up to 8 letters, numbers or dashes.');
-  const rate = Number(f.fee_gst_rate_bp ?? 1800);
+  const rate = Number(val('fee_gst_rate_bp') ?? 1800);
   if (![0, 500, 1200, 1800].includes(rate)) throw invalid('Choose a GST rate.');
-  const sac = String(f.sac_code || '998311').replace(/\D/g, '').slice(0, 8) || '998311';
+  const sac = String(val('sac_code') || '998311').replace(/\D/g, '').slice(0, 8) || '998311';
   db.prepare(
     `UPDATE firms SET name = ?, legal_name = ?, gstin = ?, state_code = ?, address = ?, phone = ?, email = ?, upi_vpa = ?,
        invoice_prefix = ?, fee_gst_rate_bp = ?, sac_code = ?, brand_note = ? WHERE id = ?`,
   ).run(
     name,
-    String(f.legal_name || '').trim() || null,
+    String(val('legal_name') || '').trim() || null,
     gstin,
     stateCode,
-    String(f.address || '').trim().slice(0, 400) || null,
-    f.phone ? normPhone(f.phone) : null,
-    String(f.email || '').trim().toLowerCase() || null,
+    String(val('address') || '').trim().slice(0, 400) || null,
+    sent('phone') ? (f.phone ? normPhone(f.phone) : null) : cur.phone,
+    String(val('email') || '').trim().toLowerCase() || null,
     upi || null,
     prefix,
     rate,
     sac,
-    String(f.brand_note || '').trim().slice(0, 200) || null,
+    String(val('brand_note') || '').trim().slice(0, 200) || null,
     actor.firm.id,
   );
   audit(db, actor, 'firm.update', 'firm', actor.firm.id);

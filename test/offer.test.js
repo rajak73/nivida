@@ -1,5 +1,6 @@
 // Offer v2: three versions, square-bracket placeholders, and the guard that keeps a page with a placeholder
 // (or with a promise that is not built) from being published.
+import './env-trial.js';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -203,6 +204,12 @@ test('the start-up check fails while any placeholder is left or a promise is not
   fillEverything();
   config.offer.termsLink = 'javascript:alert(1)';
   assert.ok(offerProblems(config).some((p) => /OFFER_TERMS_LINK must be/.test(p)));
+
+  // The offer says no client details are needed, so it cannot go out with the client list switched on.
+  fillEverything();
+  config.features.clientList = true;
+  assert.ok(offerProblems(config).some((p) => /FEATURE_CLIENT_LIST is on/.test(p)));
+  config.features.clientList = false;
 
   fillEverything();
   OFFER_DEPENDS_ON.forEach((d) => (d.built = false));

@@ -1,4 +1,4 @@
-import { config } from './config.js';
+import { config, featureOn } from './config.js';
 import { Router, createHandler, REF_COOKIE, cookieStr, safeLocal } from './web/framework.js';
 import { render, homeFor } from './views/layout.js';
 import { html, notice, pageHead } from './views/ui.js';
@@ -11,6 +11,7 @@ import * as cl from './services/clients.js';
 import * as cs from './services/consent.js';
 import * as vault from './services/vault.js';
 import * as bids from './services/bids.js';
+import * as ck from './services/checklist.js';
 import * as dl from './services/deadlines.js';
 import * as plans from './services/plans.js';
 import { getFile, readStored, deleteFile } from './services/files.js';
@@ -195,13 +196,21 @@ export function createApp(db) {
       unpaidInvoices: db.prepare("SELECT COUNT(*) n FROM firm_invoices WHERE firm_id = ? AND status = 'unpaid'").get(fid).n,
     };
     const hasConsentAny = db.prepare('SELECT 1 FROM consents c JOIN clients k ON k.id = c.client_id WHERE k.firm_id = ? AND c.granted = 1 LIMIT 1').get(fid);
-    const steps = [
-      { label: 'Add your first seller client', href: '/clients/new', done: stats.clients > 0 },
-      { label: 'Get their consent by OTP', href: '/clients', done: !!hasConsentAny },
-      { label: 'Add their documents to the vault', href: '/clients', done: !!db.prepare('SELECT 1 FROM documents d JOIN clients c ON c.id = d.client_id WHERE c.firm_id = ? LIMIT 1').get(fid) },
-      { label: 'Upload a bid and check every client', href: '/bids/new', done: openBids.length > 0 },
-      { label: 'Fill in your firm profile and UPI ID', href: '/settings', done: !!a.firm.upi_vpa },
-    ];
+    const anyBid = !!db.prepare('SELECT 1 FROM bids WHERE firm_id = ? LIMIT 1').get(fid);
+    // With the client list switched off, getting started needs no client detail at all: upload a bid, read its checklist.
+    const steps = featureOn('clientList')
+      ? [
+          { label: 'Add your first seller client', href: '/clients/new', done: stats.clients > 0 },
+          { label: 'Get their consent by OTP', href: '/clients', done: !!hasConsentAny },
+          { label: 'Add their documents to the vault', href: '/clients', done: !!db.prepare('SELECT 1 FROM documents d JOIN clients c ON c.id = d.client_id WHERE c.firm_id = ? LIMIT 1').get(fid) },
+          { label: 'Upload a bid and check every client', href: '/bids/new', done: openBids.length > 0 },
+          ...(featureOn('invoices') ? [{ label: 'Fill in your firm profile and UPI ID', href: '/settings', done: !!a.firm.upi_vpa }] : []),
+        ]
+      : [
+          { label: 'Upload a bid you have already filed', href: '/bids/new', done: anyBid },
+          { label: 'Mark a line of its checklist Go or No-go', href: openBids[0] ? `/bids/${openBids[0].id}` : '/bids', done: !!db.prepare('SELECT 1 FROM bid_marks m JOIN bids b ON b.id = m.bid_id WHERE b.firm_id = ? LIMIT 1').get(fid) },
+          { label: 'Check your firm name and phone for client notes', href: '/settings', done: !!a.firm.phone },
+        ];
     return page(ctx, 'dashboard', tr2('Dashboard'), mv.dashboard(ctx, { stats, deadlines: dl.listDeadlines(db, a, { days: 30 }), bids: openBids, expiring, usage: plans.usageSummary(db, a.firm), onboarding: steps.every((s) => s.done) ? [] : steps }));
   });
   const tr2 = (s) => s;
@@ -368,9 +377,11 @@ export function createApp(db) {
     if (tooFast(ctx, uploadLimiter)) return fail('Too many uploads in the last hour. Please wait.', 429);
     try {
       const out = await bids.uploadBid(db, actor(ctx), f.data, f.filename, ctx.origin);
+      const labelMode = !featureOn('clientList');
       if (out.duplicate) return ctx.ok(`/bids/${out.bid.id}`, 'You already have this exact bid document.');
-      if (out.versioned) return ctx.ok(`/bids/${out.bid.id}/versions/${out.bid.current_version}`, `This is a new version of ${out.bid.bid_number}. Here is what changed; every client was re-checked.`);
-      return ctx.ok(`/bids/${out.bid.id}`, 'Bid read. Now check your clients against it.');
+      if (out.versioned) return ctx.ok(`/bids/${out.bid.id}/versions/${out.bid.current_version}`, `This is a new version of ${out.bid.bid_number}. Here is what changed; ${labelMode ? 'your marks on lines that changed went back to Check' : 'every client was re-checked'}.`);
+      if (labelMode && String(ctx.form.label || '').trim()) ck.setLabel(db, actor(ctx), out.bid, ctx.form.label);
+      return ctx.ok(`/bids/${out.bid.id}`, labelMode ? 'Bid read. Here is its checklist. Every line starts at Check.' : 'Bid read. Now check your clients against it.');
     } catch (e) {
       if (e instanceof AppError && e.status < 500) return fail(e.message, e.status);
       throw e;
@@ -387,13 +398,16 @@ export function createApp(db) {
   r.get('/bids/:id', F, (ctx, { id }) => {
     const { a, bid, doc, reqs } = bidView(ctx, id);
     const showConditions = ctx.req.query.get('conditions') === '1';
+    const labelMode = !featureOn('clientList');
     const body = bv.detail(ctx, {
       bid,
       doc,
       reqs: showConditions ? reqs : reqs.filter((x) => x.group !== 'conditions'),
-      clients: bids.bidClients(db, bid.id),
-      allClients: cl.listClients(db, a).map((c) => ({ ...c, matched: bids.categoryMatch(c.categories, bid.title) })),
-      conflict: bids.conflictState(db, bid.id),
+      // No client records: one checklist for the bid, under a free-text label.
+      checklist: labelMode ? ck.packChecklist(db, bid, reqs) : null,
+      clients: labelMode ? [] : bids.bidClients(db, bid.id),
+      allClients: labelMode ? [] : cl.listClients(db, a).map((c) => ({ ...c, matched: bids.categoryMatch(c.categories, bid.title) })),
+      conflict: labelMode ? { conflict: false, clients: [] } : bids.conflictState(db, bid.id),
       versions: db.prepare('SELECT * FROM bid_versions WHERE bid_id = ? ORDER BY version_no').all(bid.id),
       attachments: bids.attachmentsOf(db, bid.id),
     });
@@ -405,6 +419,17 @@ export function createApp(db) {
     const data = f && readStored(f);
     if (!data) throw notFound('File');
     return { status: 200, headers: { 'Content-Type': PDF, 'Content-Disposition': `inline; filename="${(bid.bid_number || 'bid').replace(/[^\w-]+/g, '_')}.pdf"`, 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'", 'Cache-Control': 'private, max-age=3600' }, body: data };
+  });
+  // The label checklist (client list switched off): the bid's label and the user's own marks.
+  r.post('/bids/:id/label', F, (ctx, { id }) => {
+    const bid = bids.getBid(db, actor(ctx), id);
+    ck.setLabel(db, actor(ctx), bid, ctx.form.label);
+    return ctx.ok(`/bids/${bid.id}`, 'Label saved.');
+  });
+  r.post('/bids/:id/marks', F, (ctx, { id }) => {
+    const { a, bid, reqs } = bidView(ctx, id);
+    ck.setMark(db, a, bid, reqs, String(ctx.form.req_key || ''), { mark: ctx.form.mark, note: ctx.form.note });
+    return ctx.ok(`/bids/${bid.id}#${ck.lineId(ctx.form.req_key)}`, 'Mark saved.');
   });
   r.post('/bids/:id/check-all', F, (ctx, { id }) => {
     const n = bids.checkAllClients(db, actor(ctx), id);
@@ -429,7 +454,7 @@ export function createApp(db) {
       const out = await bids.uploadVersion(db, actor(ctx), id, f.data, f.filename, ctx.origin);
       if (out.duplicate) return ctx.ok(`/bids/${Number(id)}`, 'This is the same document you already have.');
       const bid = bids.getBid(db, actor(ctx), id);
-      return ctx.ok(`/bids/${bid.id}/versions/${bid.current_version}`, 'New version added. Every client was re-checked.');
+      return ctx.ok(`/bids/${bid.id}/versions/${bid.current_version}`, featureOn('clientList') ? 'New version added. Every client was re-checked.' : 'New version added. Your marks on lines that changed went back to Check.');
     } catch (e) {
       if (e instanceof AppError && e.status < 500) return ctx.fail(`/bids/${Number(id)}`, e.message);
       throw e;
@@ -439,14 +464,14 @@ export function createApp(db) {
     const bid = bids.getBid(db, actor(ctx), id);
     const version = db.prepare('SELECT * FROM bid_versions WHERE bid_id = ? AND version_no = ?').get(bid.id, Number(v));
     if (!version || !version.changes) throw notFound('Version');
-    return page(ctx, 'bids', 'What changed', bv.versionDiff(ctx, { bid, version, diff: JSON.parse(version.changes) }));
+    return page(ctx, 'bids', 'What changed', bv.versionDiff(ctx, { bid, version, diff: JSON.parse(version.changes), labelMode: !featureOn('clientList') }));
   });
   r.post('/bids/:id/attachments', { ...F, multipart: true }, async (ctx, { id }) => {
     const f = file(ctx, 'file');
     if (!f) return ctx.fail(`/bids/${Number(id)}`, 'Choose the attachment PDF.');
     try {
       const out = await bids.addAttachment(db, actor(ctx), id, f.data, f.filename, ctx.form.label);
-      return ctx.ok(`/bids/${Number(id)}`, out.duplicate ? 'This attachment is already added.' : `Attachment read (${out.doc.pages} pages). Clients were re-checked.`);
+      return ctx.ok(`/bids/${Number(id)}`, out.duplicate ? 'This attachment is already added.' : `Attachment read (${out.doc.pages} pages). ${featureOn('clientList') ? 'Clients were re-checked.' : 'Its lines were added to the checklist.'}`);
     } catch (e) {
       if (e instanceof AppError && e.status < 500) return ctx.fail(`/bids/${Number(id)}`, e.message);
       throw e;
@@ -557,10 +582,21 @@ export function createApp(db) {
   // Read-only firms (trial ended, suspended, cancelled) may still pay, change their own account, read and export,
   // and erase a client's data on request (DPDP). Every other write is refused.
   const READ_ONLY_OK = /^\/(logout|billing(\/.*)?|webhooks\/.*|settings\/(password|me)|notifications\/read|clients\/\d+\/erase|admin(\/.*)?)$/;
+  // Pages that belong to a switched part (config.features). While the part is off they answer "not found";
+  // the code and the stored data are untouched. A seller's own consent pages (/consent/...) always work.
+  const SWITCHED = [
+    [/^\/contracts(\/|$)/, 'contracts'],
+    [/^\/invoices(\.csv)?(\/|$)/, 'invoices'],
+    [/^\/clients\/\d+\/statement\/?$/, 'invoices'],
+    [/^\/(clients|documents)(\/|$)/, 'clientList'],
+    [/^\/prices\/?$/, 'clientList'],
+    [/^\/bids\/\d+\/(check-all|clients|conflict-ack)(\/|$)/, 'clientList'],
+  ];
   return createHandler(db, r, {
     render,
     homeFor,
     guard(ctx) {
+      if (SWITCHED.some(([re, part]) => re.test(ctx.req.path) && !featureOn(part))) throw new AppError('Page not found.', 404);
       if (ctx.req.method === 'POST' && ctx.actor?.firm && !READ_ONLY_OK.test(ctx.req.path)) plans.assertCanWrite(ctx.actor.firm);
     },
     errorPage(ctx, e) {

@@ -2,6 +2,8 @@ import { html, raw, form, field, input, select, textarea, button, linkBtn, table
 import { STAGES } from '../services/bids.js';
 import { VERDICT_LABEL } from '../services/checks.js';
 import { FIELD_NAMES } from '../extract/diff.js';
+import { featureOn } from '../config.js';
+import { MARKS, lineId, labelOf } from '../services/checklist.js';
 
 const GROUPS = {
   eligibility: 'Eligibility',
@@ -16,18 +18,25 @@ const GROUPS = {
 const GROUP_ORDER = Object.keys(GROUPS);
 
 export function list(ctx, { bids, status, q }) {
+  const labelMode = !featureOn('clientList');
+  const lastCell = (b) =>
+    labelMode
+      ? html`${labelOf(b)}<div class="small">${b.mark_go || b.mark_no_go ? html`${b.mark_go ? badge(ctx, 'go', `${b.mark_go} ${tr(ctx, 'Go')}`) : ''} ${b.mark_no_go ? badge(ctx, 'no_go', `${b.mark_no_go} ${tr(ctx, 'No-go')}`) : ''}` : html`<a href="/bids/${b.id}">Not marked yet</a>`}</div>`
+      : b.client_count
+        ? html`${b.go_count ? badge(ctx, 'go', `${b.go_count} ${tr(ctx, 'Go')}`) : ''} ${b.check_count ? badge(ctx, 'check', `${b.check_count} ${tr(ctx, 'Check')}`) : ''} ${b.nogo_count ? badge(ctx, 'no_go', `${b.nogo_count} ${tr(ctx, 'No-go')}`) : ''}`
+        : html`<a href="/bids/${b.id}" class="small">${tr(ctx, 'Check all clients')}</a>`;
   const rows = bids.map((b) => [
     html`<a href="/bids/${b.id}"><strong>${b.bid_number || `Bid #${b.id}`}</strong></a><div class="muted small">${(b.title || '').slice(0, 90)}</div>`,
     b.buyer || '—',
     dueText(b.bid_end_at),
-    b.client_count
-      ? html`${b.go_count ? badge(ctx, 'go', `${b.go_count} ${tr(ctx, 'Go')}`) : ''} ${b.check_count ? badge(ctx, 'check', `${b.check_count} ${tr(ctx, 'Check')}`) : ''} ${b.nogo_count ? badge(ctx, 'no_go', `${b.nogo_count} ${tr(ctx, 'No-go')}`) : ''}`
-      : html`<a href="/bids/${b.id}" class="small">${tr(ctx, 'Check all clients')}</a>`,
+    lastCell(b),
   ]);
   const empty = q
     ? html`No bid matches “${q}”.`
     : status === 'open'
-      ? html`No open bids. <a href="/bids/new">Upload a bid PDF</a> you downloaded from GeM to check your clients against it.`
+      ? labelMode
+        ? html`No open bids. <a href="/bids/new">Upload a bid PDF</a> you downloaded from GeM to get its checklist.`
+        : html`No open bids. <a href="/bids/new">Upload a bid PDF</a> you downloaded from GeM to check your clients against it.`
       : status === 'closed'
         ? 'No closed bids yet. Bids move here when you set their status to Closed.'
         : 'No archived bids.';
@@ -41,7 +50,7 @@ export function list(ctx, { bids, status, q }) {
     status,
   )}
   <form method="get" action="/bids" class="searchbar"><input type="hidden" name="status" value="${status}"><input type="search" name="q" value="${q}" placeholder="Bid number, item or buyer" aria-label="Search bids"><button class="btn ghost" type="submit">${tr(ctx, 'Search')}</button></form>
-  ${table([tr(ctx, 'Bid number'), tr(ctx, 'Buyer'), tr(ctx, 'Bid closes'), tr(ctx, 'Clients')], rows, { empty })}`;
+  ${table([tr(ctx, 'Bid number'), tr(ctx, 'Buyer'), tr(ctx, 'Bid closes'), labelMode ? 'Label and marks' : tr(ctx, 'Clients')], rows, { empty })}`;
 }
 
 export function uploadPage(ctx, { usage, error = null }) {
@@ -53,6 +62,7 @@ export function uploadPage(ctx, { usage, error = null }) {
       ctx,
       '/bids/new',
       html`${field('Bid document (PDF)', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The "Bid Document" PDF from the bid page on GeM, up to 20 MB. Scanned (photographed) PDFs cannot be read. Upload the buyer\'s ATC and other attached files on the bid page afterwards.' })}
+      ${featureOn('clientList') ? '' : field('Label for this bid (optional)', input('label', '', { max: 60, placeholder: 'Client A' }), { hint: 'Any words that tell you whose bid this is, such as "Client A". No client details are needed. Leave it empty and the bid is labelled "Client A".' })}
       ${button('Read this bid', { cls: 'btn big' })}
       <p class="muted small">${usage.plan === 'trial' ? `Free trial: ${usage.used} of ${usage.included} analyses used.` : `This month: ${usage.used} of ${usage.included} analyses used${usage.overage ? `, ${usage.overage} extra at ${inr(usage.overagePaise)} each` : ''}.`} Corrigenda and attachments are free.</p>`,
       { multipart: true },
@@ -122,7 +132,38 @@ function clientGap(ctx, c) {
   return html`<span class="muted small">Nothing missing</span>`;
 }
 
-export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, versions, attachments }) {
+/**
+ * The checklist of a bid that has no client record (client list switched off): one list under a free-text label.
+ * Every line starts at Check and cites its page; the user marks it Go or No-go after checking.
+ */
+function labelChecklist(ctx, bid, cl) {
+  const base = `/bids/${bid.id}`;
+  const markBadge = (m) => badge(ctx, m, tr(ctx, MARKS[m]));
+  const line = (l) => html`<li class="check-item m-${l.mark}" id="${lineId(l.key)}">
+      <div class="check-head">${markBadge(l.mark)} <strong>${l.title}</strong>${l.mandatory ? '' : html` <span class="muted small">(${tr(ctx, 'Optional').toLowerCase()})</span>`}${l.confidence === 'low' ? html` <span class="badge warn" title="This clause may not have been read correctly">Verify</span>` : ''}${l.source === 'ai' ? html` <span class="badge muted" title="Read by the AI model">AI</span>` : ''}</div>
+      ${l.detail ? html`<div class="muted small">${l.detail}</div>` : ''}
+      ${l.note ? html`<div class="small mark-note">${l.by && !/^Your earlier mark/.test(l.note) ? `${l.by}: ` : ''}${l.note}</div>` : ''}
+      ${citeBlock(l.cites)}
+      ${form(
+        ctx,
+        `${base}/marks`,
+        html`<input type="hidden" name="req_key" value="${l.key}">${input('note', l.marked && !/^Your earlier mark/.test(l.note) ? l.note : '', { max: 300, placeholder: 'Your note (optional)', label: `Note on “${l.title}”` })}
+        <span class="mark-buttons">${Object.entries(MARKS).map(([m, text]) => html`<button class="btn small ${l.marked && l.mark === m ? '' : 'ghost'}" type="submit" name="mark" value="${m}"${l.marked && l.mark === m ? raw(' aria-pressed="true"') : ''}>${text}</button>`)}</span>`,
+        { cls: 'mark-form' },
+      )}
+    </li>`;
+  const body = html`${form(ctx, `${base}/label`, html`${field('Label for this bid', input('label', bid.client_label || '', { max: 60, placeholder: 'Client A' }), { hint: 'Any words that tell you whose bid this is. No client details are needed.' })}${button(tr(ctx, 'Save'), { cls: 'btn small ghost' })}`, { cls: 'form label-form' })}
+    <p class="legend small muted">Every line starts at <strong>Check</strong>, because this account holds no client papers to compare with. Read the cited page, then mark the line <strong>Go</strong> or <strong>No-go</strong>. Tap a page reference to read the clause.</p>
+    <p class="check-summary">${markBadge(cl.mark)} <span class="small">${cl.counts.go} ${MARKS.go} · ${cl.counts.check} ${MARKS.check} · ${cl.counts.no_go} ${MARKS.no_go}</span></p>
+    ${cl.sections.map(
+      (x) => html`<section class="check-group" id="section-${x.id}"><h3>${x.title} <span class="muted">(${x.lines.length})</span> ${x.mark ? markBadge(x.mark) : ''}</h3>
+      ${x.lines.length ? html`<ul class="checks">${x.lines.map(line)}</ul>` : html`<p class="muted small">Nothing was found for this section in the files that were read. That does not mean the bid asks for nothing here: read the bid document.</p>`}</section>`,
+    )}
+    ${cl.notes.length ? html`<section class="check-group" id="section-notes"><h3>Good to know <span class="muted">(${cl.notes.length})</span></h3><ul class="reqs">${cl.notes.map((r) => html`<li class="req"><div class="req-title">${r.title}</div>${r.detail ? html`<div class="req-detail">${r.detail}</div>` : ''}${citeBlock(r.cites)}</li>`)}</ul></section>` : ''}`;
+  return card(`Checklist for ${cl.label}`, body, { actions: html`<a href="${base}?conditions=1#group-conditions" class="small">Show contract conditions</a>`, id: 'checklist' });
+}
+
+export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, versions, attachments, checklist = null }) {
   const parsed = doc.parsed;
   const base = `/bids/${bid.id}`;
   const onBid = new Set(clients.map((c) => c.client_id));
@@ -154,7 +195,7 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
   })}
   ${glance(ctx, bid, parsed)}
   ${notice(html`<strong>${tr(ctx, 'Verify before you submit')}.</strong> Nivida reads the bid automatically. Every item is cited to its page and clause — check the official document, attachments and any corrigendum before submitting.`, 'info')}
-  ${closedButOpen ? notice(html`This bid closed on ${fmtDateTime(bid.bid_end_at)}. Record each client's stage (submitted, won, lost), then ${form(ctx, `${base}/status`, html`<input type="hidden" name="status" value="closed">${button('move it to Closed', { cls: 'linklike' })}`, { cls: 'inline' })} so it leaves your open list.`, 'warn') : ''}
+  ${closedButOpen ? notice(html`This bid closed on ${fmtDateTime(bid.bid_end_at)}. ${checklist ? 'When you are done with it,' : "Record each client's stage (submitted, won, lost), then"} ${form(ctx, `${base}/status`, html`<input type="hidden" name="status" value="closed">${button('move it to Closed', { cls: 'linklike' })}`, { cls: 'inline' })} so it leaves your open list.`, 'warn') : ''}
   ${(parsed.warnings || []).map((w) => notice(html`${w}${/attach|separate file/i.test(w) ? html` <a href="#attachments">Upload attachments</a>` : ''}`, 'warn'))}
   ${
     conflict.conflict
@@ -167,10 +208,14 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
   }
   <div class="grid-side">
     <div>
-      ${card(`${tr(ctx, 'Clients on this bid')} (${clients.length})`, clientsBody)}
+      ${
+        checklist
+          ? labelChecklist(ctx, bid, checklist)
+          : html`${card(`${tr(ctx, 'Clients on this bid')} (${clients.length})`, clientsBody)}
       ${card(`${tr(ctx, 'Requirements')} (${reqs.filter((r) => r.group !== 'conditions').length})`, requirementList(ctx, reqs), {
         actions: html`<a href="${base}?conditions=1#group-conditions" class="small">Show contract conditions</a>`,
-      })}
+      })}`
+      }
     </div>
     <aside aria-label="Bid details and files">
       ${card(tr(ctx, 'Key facts'), summaryFields(parsed))}
@@ -178,7 +223,7 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
         tr(ctx, 'Versions'),
         html`<ol class="versions">${versions.map((v) => html`<li>v${v.version_no} · ${fmtDate(v.created_at)}${v.changes ? html` · <a href="${base}/versions/${v.version_no}">${JSON.parse(v.changes).total} change(s)</a>` : ' · original'}</li>`)}</ol>
         ${latest?.changes ? html`<p class="small"><a href="${base}/versions/${latest.version_no}">${tr(ctx, 'What changed')} in v${latest.version_no} →</a></p>` : ''}
-        ${form(ctx, `${base}/versions`, html`${field('Amended bid PDF (corrigendum)', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'Free. You see what changed and every client is re-checked.' })}${button(tr(ctx, 'Upload corrigendum'), { cls: 'btn small' })}`, { multipart: true })}`,
+        ${form(ctx, `${base}/versions`, html`${field('Amended bid PDF (corrigendum)', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: checklist ? 'Free. You see what changed, and your marks on lines that changed go back to Check.' : 'Free. You see what changed and every client is re-checked.' })}${button(tr(ctx, 'Upload corrigendum'), { cls: 'btn small' })}`, { multipart: true })}`,
       )}
       ${card(
         tr(ctx, 'Attachments'),
@@ -287,11 +332,11 @@ function wordDiff(from, to) {
   return html`${head}${del.trim() ? html`<del>${del}</del>` : ''}${ins.trim() ? html`<ins>${ins}</ins>` : ''}${tail}`;
 }
 
-export function versionDiff(ctx, { bid, version, diff }) {
+export function versionDiff(ctx, { bid, version, diff, labelMode = false }) {
   return html`${pageHead(`${tr(ctx, 'What changed')} in v${version.version_no}`, {
     back: [`/bids/${bid.id}`, bid.bid_number],
-    sub: `Uploaded ${fmtDateTime(version.created_at)}. Every client on this bid was re-checked.`,
-    actions: html`${linkBtn(`/bids/${bid.id}`, `${tr(ctx, 'Clients on this bid')} →`, 'btn')}${linkBtn(`/bids/${bid.id}/source`, tr(ctx, 'Open PDF'), 'btn ghost')}`,
+    sub: `Uploaded ${fmtDateTime(version.created_at)}. ${labelMode ? 'Your marks on lines that changed went back to Check.' : 'Every client on this bid was re-checked.'}`,
+    actions: html`${linkBtn(`/bids/${bid.id}`, labelMode ? 'Back to the checklist →' : `${tr(ctx, 'Clients on this bid')} →`, 'btn')}${linkBtn(`/bids/${bid.id}/source`, tr(ctx, 'Open PDF'), 'btn ghost')}`,
   })}
   ${diff.total ? notice(html`<del>Struck out</del> = removed, <ins>underlined</ins> = added. Read each change in the corrigendum PDF before you advise your clients.`, 'info') : notice('No differences in the fields and clauses Nivida reads. Read the corrigendum yourself to be sure.', 'warn')}
   ${diff.fields.length ? card('Bid details', table(['Field', 'Before', 'Now', 'Page'], diff.fields.map((f) => [f.label, html`<del>${f.from}</del>`, html`<ins>${f.to}</ins>`, f.page ? `p.${f.page}` : '']))) : ''}

@@ -18,6 +18,7 @@ import { listDocuments } from './vault.js';
 import { hasConsent } from './consent.js';
 import { enqueue } from './outbox.js';
 import { aiEnabled } from '../extract/ai.js';
+import { resetChangedMarks } from './checklist.js';
 
 export const STAGES = {
   considering: 'Considering',
@@ -271,7 +272,9 @@ export function listBids(db, actor, { status = 'open', q = '' } = {}) {
          (SELECT COUNT(*) FROM bid_clients bc WHERE bc.bid_id = b.id) AS client_count,
          (SELECT COUNT(*) FROM bid_clients bc WHERE bc.bid_id = b.id AND bc.verdict = 'go') AS go_count,
          (SELECT COUNT(*) FROM bid_clients bc WHERE bc.bid_id = b.id AND bc.verdict = 'no_go') AS nogo_count,
-         (SELECT COUNT(*) FROM bid_clients bc WHERE bc.bid_id = b.id AND bc.verdict = 'check') AS check_count
+         (SELECT COUNT(*) FROM bid_clients bc WHERE bc.bid_id = b.id AND bc.verdict = 'check') AS check_count,
+         (SELECT COUNT(*) FROM bid_marks m WHERE m.bid_id = b.id AND m.mark = 'go' AND m.req_hash IS NOT NULL) AS mark_go,
+         (SELECT COUNT(*) FROM bid_marks m WHERE m.bid_id = b.id AND m.mark = 'no_go' AND m.req_hash IS NOT NULL) AS mark_no_go
        FROM bids b WHERE b.firm_id = ? AND b.status = ?
          AND (lower(coalesce(b.bid_number,'')) LIKE ? OR lower(coalesce(b.title,'')) LIKE ? OR lower(coalesce(b.buyer,'')) LIKE ?)
        ORDER BY (b.bid_end_at IS NULL), b.bid_end_at ${status === 'open' ? 'ASC' : 'DESC'}`,
@@ -317,6 +320,8 @@ export function checkOne(db, bid, bc, reqs = requirementsForBid(db, bid)) {
 export function recheckBid(db, bid) {
   const reqs = requirementsForBid(db, bid);
   for (const bc of db.prepare('SELECT * FROM bid_clients WHERE bid_id = ?').all(bid.id)) checkOne(db, bid, bc, reqs);
+  // The label checklist (no client record): marks on lines that changed go back to Check.
+  resetChangedMarks(db, bid, reqs);
 }
 
 /** After the AI pass finishes for a document, re-check every bid that uses it (as a version or an attachment). */

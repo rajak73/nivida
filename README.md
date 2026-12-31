@@ -13,6 +13,12 @@
 
 What it never does: ask for or store portal passwords/OTPs, scrape the portal, or claim to replace reading the official document.
 
+### Parts that are switched off by default
+
+The client list (client vault, per-client checks, client reports), contracts and invoices are **off** unless their switch is set: `FEATURE_CLIENT_LIST=1`, `FEATURE_CONTRACTS=1`, `FEATURE_INVOICES=1` (contracts and invoices also need the client list). Their code and stored data are untouched while they are off; their pages answer "not found" and their menu entries are hidden.
+
+With the client list off, a bid needs only a free-text label such as "Client A". The bid page shows **one checklist for the bid**: every line cites its page and starts at **Check**, and the user marks it Go or No-go after checking. Corrigendum compare and the deadline list work the same way, with no client record.
+
 ## Quick start (local demo)
 
 ```bash
@@ -22,10 +28,13 @@ npm run demo        # seeds data/demo.db with a demo firm, 4 sellers and 4 real 
 # open http://localhost:3000/login  —  demo@nivida.test / nivida-demo-2026
 ```
 
+The demo starts with the default switches, so it shows the label checklist. To see the client list, contracts and invoices with the seeded sellers: `FEATURE_CLIENT_LIST=1 FEATURE_CONTRACTS=1 FEATURE_INVOICES=1 npm run demo`.
+
 ## Tests and accuracy
 
 ```bash
-npm test            # in-process HTTP + unit tests (no ports, no network)
+npm test            # in-process HTTP + unit tests (no ports, no network). test/env.js turns the three switches on for the
+                    # older tests; tests of the default product import test/env-trial.js first
 npm run backtest    # reader accuracy against independently labelled public bids; pass the corpus folder
                     # (default ~/nivida-corpus/holdout, kept outside this repository)
 ```

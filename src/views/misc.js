@@ -2,7 +2,8 @@ import { html, raw, form, field, input, select, textarea, checkbox, button, link
 import { STAGES } from '../services/bids.js';
 import { STATE_OPTIONS } from '../lib/gstin.js';
 import { LANGS } from '../web/i18n.js';
-import { config } from '../config.js';
+import { config, featureOn } from '../config.js';
+import { labelOf } from '../services/checklist.js';
 
 const KIND_LABEL = {
   bid_end: 'Bid closes',
@@ -24,8 +25,11 @@ const deadlineHref = (d) => (d.bid_id ? `/bids/${d.bid_id}` : d.award_id ? `/con
 export function dashboard(ctx, { stats, deadlines, bids, expiring, usage, onboarding }) {
   const firm = ctx.actor.firm;
   const today = new Date().toISOString().slice(0, 10);
+  const clientList = featureOn('clientList');
   const verdictBadges = (b) =>
-    b.client_count
+    !clientList
+      ? html`${labelOf(b)}${b.mark_go || b.mark_no_go ? html` ${b.mark_go ? badge(ctx, 'go', `${b.mark_go} ${tr(ctx, 'Go')}`) : ''} ${b.mark_no_go ? badge(ctx, 'no_go', `${b.mark_no_go} ${tr(ctx, 'No-go')}`) : ''}` : ''}`
+      : b.client_count
       ? html`${b.go_count ? badge(ctx, 'go', `${b.go_count} ${tr(ctx, 'Go')}`) : ''} ${b.check_count ? badge(ctx, 'check', `${b.check_count} ${tr(ctx, 'Check')}`) : ''} ${b.nogo_count ? badge(ctx, 'no_go', `${b.nogo_count} ${tr(ctx, 'No-go')}`) : ''}`
       : html`<a href="/bids/${b.id}" class="small">${tr(ctx, 'Check all clients')}</a>`;
   return html`${pageHead(`${tr(ctx, 'Dashboard')}`, { sub: firm.name, actions: linkBtn('/bids/new', tr(ctx, 'Upload a bid')) })}
@@ -40,10 +44,10 @@ export function dashboard(ctx, { stats, deadlines, bids, expiring, usage, onboar
   <div class="stats">
     ${stat(tr(ctx, 'Bids closing in 7 days'), stats.closingSoon, { href: '/bids', tone: stats.closingSoon ? 'warn' : '' })}
     ${stat(tr(ctx, 'Open bids'), stats.openBids, { href: '/bids' })}
-    ${stat(tr(ctx, 'Clients'), stats.clients, { href: '/clients' })}
-    ${stat(tr(ctx, 'Documents expiring (45 days)'), stats.expiring, { href: '/deadlines?kind=doc_expiry', tone: stats.expiring ? 'warn' : '' })}
-    ${stat(tr(ctx, 'Buyer payments overdue'), stats.paymentsOverdue, { href: '/contracts?f=overdue', tone: stats.paymentsOverdue ? 'bad' : '' })}
-    ${stat(tr(ctx, 'Unpaid client invoices'), stats.unpaidInvoices, { href: '/invoices?status=unpaid', tone: stats.unpaidInvoices ? 'warn' : '' })}
+    ${clientList ? stat(tr(ctx, 'Clients'), stats.clients, { href: '/clients' }) : ''}
+    ${clientList ? stat(tr(ctx, 'Documents expiring (45 days)'), stats.expiring, { href: '/deadlines?kind=doc_expiry', tone: stats.expiring ? 'warn' : '' }) : ''}
+    ${featureOn('contracts') ? stat(tr(ctx, 'Buyer payments overdue'), stats.paymentsOverdue, { href: '/contracts?f=overdue', tone: stats.paymentsOverdue ? 'bad' : '' }) : ''}
+    ${featureOn('invoices') ? stat(tr(ctx, 'Unpaid client invoices'), stats.unpaidInvoices, { href: '/invoices?status=unpaid', tone: stats.unpaidInvoices ? 'warn' : '' }) : ''}
   </div>
   <div class="grid2">
     ${card(
@@ -58,28 +62,32 @@ export function dashboard(ctx, { stats, deadlines, bids, expiring, usage, onboar
     ${card(
       tr(ctx, 'Latest bids'),
       table(
-        [tr(ctx, 'Bid'), tr(ctx, 'Closes'), tr(ctx, 'Clients')],
+        [tr(ctx, 'Bid'), tr(ctx, 'Closes'), clientList ? tr(ctx, 'Clients') : 'Label and marks'],
         bids.slice(0, 8).map((b) => [
           html`<a href="/bids/${b.id}">${b.bid_number || `#${b.id}`}</a><div class="muted small">${(b.title || '').slice(0, 60)}</div>`,
           b.bid_end_at ? html`${fmtDate(b.bid_end_at)}${isPast(b.bid_end_at) ? html` <span class="badge muted">${tr(ctx, 'Closed')}</span>` : ''}` : '—',
           verdictBadges(b),
         ]),
-        { empty: html`No open bids yet. <a href="/bids/new">Upload a bid PDF</a> to check your clients against it.` },
+        { empty: clientList ? html`No open bids yet. <a href="/bids/new">Upload a bid PDF</a> to check your clients against it.` : html`No open bids yet. <a href="/bids/new">Upload a bid PDF</a> to get its checklist.` },
       ),
       { actions: html`<a href="/bids" class="small">${tr(ctx, 'Bids')}</a>` },
     )}
-    ${card(
-      tr(ctx, 'Expiring documents'),
-      table(
-        [tr(ctx, 'Document'), tr(ctx, 'Client'), tr(ctx, 'Expires')],
-        expiring.slice(0, 8).map((d) => [d.title, html`<a href="/clients/${d.client_id}?tab=documents">${d.client_name}</a>`, html`${fmtDate(d.expires_on)}${d.expires_on < today ? html` ${badge(ctx, 'expired')}` : ''}`]),
-        { empty: 'No documents expire in the next 45 days.' },
-      ),
-    )}
+    ${
+      clientList
+        ? card(
+            tr(ctx, 'Expiring documents'),
+            table(
+              [tr(ctx, 'Document'), tr(ctx, 'Client'), tr(ctx, 'Expires')],
+              expiring.slice(0, 8).map((d) => [d.title, html`<a href="/clients/${d.client_id}?tab=documents">${d.client_name}</a>`, html`${fmtDate(d.expires_on)}${d.expires_on < today ? html` ${badge(ctx, 'expired')}` : ''}`]),
+              { empty: 'No documents expire in the next 45 days.' },
+            ),
+          )
+        : ''
+    }
     ${card(
       tr(ctx, 'Plan'),
       html`<p><strong>${usage.planLabel}</strong>${usage.trialEndsAt ? html` · trial ends ${fmtDate(usage.trialEndsAt)}` : ''}</p>
-      <p class="small">${usage.plan === 'trial' ? `${usage.used} of ${usage.included} trial analyses used.` : `${usage.used} of ${usage.included} analyses used this month${usage.overage ? ` (${usage.overage} extra)` : ''}.`} ${usage.clients} of ${usage.clientLimit} clients.</p>
+      <p class="small">${usage.plan === 'trial' ? `${usage.used} of ${usage.included} trial analyses used.` : `${usage.used} of ${usage.included} analyses used this month${usage.overage ? ` (${usage.overage} extra)` : ''}.`}${clientList ? ` ${usage.clients} of ${usage.clientLimit} clients.` : ''}</p>
       ${linkBtn('/billing', tr(ctx, 'Plan & billing'), 'btn small ghost')}`,
     )}
   </div>`;
@@ -94,16 +102,21 @@ export function deadlinesPage(ctx, { deadlines, kind }) {
       html`<a href="${deadlineHref(d)}">${d.title}</a>${d.client_name ? html`<div class="muted small">${d.client_name}</div>` : ''}`,
       form(ctx, `/deadlines/${d.id}/done`, button(tr(ctx, 'Mark done'), { cls: 'btn small ghost' }), { cls: 'inline' }),
     ]);
+  const clientList = featureOn('clientList');
+  const contracts = featureOn('contracts');
   const empty = kind
     ? 'Nothing of this type is due in the next 60 days.'
-    : html`Nothing due in the next 60 days. Dates appear here by themselves when you <a href="/bids/new">upload a bid</a>, add documents with a "valid until" date, or add a contract.`;
-  return html`${pageHead(tr(ctx, 'Deadlines'), { sub: 'Bid dates, objection windows, hard-copy delivery, document expiry and contract dates for the next 60 days. Reminders go out 7 days, 3 days, 1 day and 6 hours before.' })}
+    : clientList
+      ? html`Nothing due in the next 60 days. Dates appear here by themselves when you <a href="/bids/new">upload a bid</a>, add documents with a "valid until" date${contracts ? ', or add a contract' : ''}.`
+      : html`Nothing due in the next 60 days. Dates appear here by themselves when you <a href="/bids/new">upload a bid</a>. You can also add your own reminder below.`;
+  const sub = `Bid dates, objection windows${clientList ? ', hard-copy delivery, document expiry' : ' and hard-copy delivery'}${contracts ? ' and contract dates' : ''} for the next 60 days. Reminders go out 7 days, 3 days, 1 day and 6 hours before.`;
+  return html`${pageHead(tr(ctx, 'Deadlines'), { sub })}
   ${tabs(
     [
       ['', tr(ctx, 'All'), '/deadlines'],
       ['bid_end', tr(ctx, 'Bid closing'), '/deadlines?kind=bid_end'],
-      ['doc_expiry', tr(ctx, 'Expiry'), '/deadlines?kind=doc_expiry'],
-      ['payment', tr(ctx, 'Payments'), '/deadlines?kind=payment'],
+      ...(clientList ? [['doc_expiry', tr(ctx, 'Expiry'), '/deadlines?kind=doc_expiry']] : []),
+      ...(contracts ? [['payment', tr(ctx, 'Payments'), '/deadlines?kind=payment']] : []),
     ],
     kind || '',
   )}
@@ -148,6 +161,9 @@ const ROLE_LABEL = { owner: 'Owner', staff: 'Team member', admin: 'Admin' };
 export function settings(ctx, { tab, firm, users, usage, referralLink, inviteLink }) {
   const owner = ctx.actor.user.role === 'owner';
   const me = ctx.actor.user;
+  // Invoice details and the extra report line belong to switched parts; their stored values are kept while hidden.
+  const invoices = featureOn('invoices');
+  const clientList = featureOn('clientList');
   const t = tabs(
     [
       ['firm', tr(ctx, 'Firm profile'), '/settings'],
@@ -192,19 +208,19 @@ export function settings(ctx, { tab, firm, users, usage, referralLink, inviteLin
           ctx,
           '/settings/firm',
           html`<div class="grid2">
-      ${field('Firm name (shown on client reports)', input('name', firm.name, { required: true, max: 120 }))}
-      ${field('Legal name (for invoices)', input('legal_name', firm.legal_name, { max: 160 }))}
-      ${field('GSTIN', input('gstin', firm.gstin, { max: 15, placeholder: '24ABCDE1234F1Z5' }), { hint: 'Leave empty if your firm is not GST-registered: invoices then carry no GST.' })}
-      ${field('State', select('state_code', STATES, firm.state_code || ''))}
-      ${field('Phone', input('phone', firm.phone, { type: 'tel', max: 14 }))}
+      ${field('Firm name (shown on client notes)', input('name', firm.name, { required: true, max: 120 }))}
+      ${field('Phone (shown on client notes)', input('phone', firm.phone, { type: 'tel', max: 14 }))}
+      ${invoices ? field('Legal name (for invoices)', input('legal_name', firm.legal_name, { max: 160 })) : ''}
+      ${invoices ? field('GSTIN', input('gstin', firm.gstin, { max: 15, placeholder: '24ABCDE1234F1Z5' }), { hint: 'Leave empty if your firm is not GST-registered: invoices then carry no GST.' }) : ''}
+      ${invoices ? field('State', select('state_code', STATES, firm.state_code || '')) : ''}
       ${field('Email', input('email', firm.email, { type: 'email', max: 254 }))}
-      ${field('Your UPI ID (clients pay you directly)', input('upi_vpa', firm.upi_vpa, { max: 100, placeholder: 'yourfirm@okhdfcbank' }))}
-      ${field('Invoice number prefix', input('invoice_prefix', firm.invoice_prefix, { max: 8 }))}
-      ${field('GST rate on your fees', select('fee_gst_rate_bp', { 1800: '18%', 1200: '12%', 500: '5%', 0: 'Not registered / exempt (0%)' }, String(firm.fee_gst_rate_bp)))}
-      ${field('SAC code for your fees', input('sac_code', firm.sac_code, { max: 8 }))}
+      ${invoices ? field('Your UPI ID (clients pay you directly)', input('upi_vpa', firm.upi_vpa, { max: 100, placeholder: 'yourfirm@okhdfcbank' })) : ''}
+      ${invoices ? field('Invoice number prefix', input('invoice_prefix', firm.invoice_prefix, { max: 8 })) : ''}
+      ${invoices ? field('GST rate on your fees', select('fee_gst_rate_bp', { 1800: '18%', 1200: '12%', 500: '5%', 0: 'Not registered / exempt (0%)' }, String(firm.fee_gst_rate_bp))) : ''}
+      ${invoices ? field('SAC code for your fees', input('sac_code', firm.sac_code, { max: 8 })) : ''}
       </div>
-      ${field('Address', textarea('address', firm.address, { rows: 2, max: 400 }))}
-      ${field('Line under your name on client reports', input('brand_note', firm.brand_note, { max: 200, placeholder: 'e.g. GeM registration, bidding and compliance — Rajkot' }))}
+      ${invoices ? field('Address', textarea('address', firm.address, { rows: 2, max: 400 })) : ''}
+      ${clientList ? field('Line under your name on client reports', input('brand_note', firm.brand_note, { max: 200, placeholder: 'e.g. GeM registration, bidding and compliance — Rajkot' })) : ''}
       ${button(tr(ctx, 'Save'))}`,
         )
       : notice('Only the firm owner can change the firm profile.', 'info');

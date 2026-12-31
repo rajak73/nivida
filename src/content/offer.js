@@ -38,7 +38,7 @@ export const settingName = (token, version) => `${PLACEHOLDERS[token].setting}${
  * published. The engineer who finishes an item sets its flag to true in the same commit.
  */
 export const OFFER_DEPENDS_ON = [
-  { item: 4, built: false, promise: 'a bid needs only a label such as "Client A", with no client record' },
+  { item: 4, built: true, promise: 'a bid needs only a label such as "Client A", with no client record' },
   { item: 5, built: false, promise: 'the client note carries only the consultant’s firm name and phone' },
   { item: 6, built: false, promise: 'the checklist starts with what was read and what was not read' },
   { item: 7, built: false, promise: 'one bid pack (main PDF, attached files, corrigenda) is one bid, with file name and page on every line' },
@@ -469,6 +469,8 @@ export function offerProblems(c) {
   }
   const terms = clean(c.offer.termsLink);
   if (terms && !/^(https:\/\/[^\s]+|\/[^\s/][^\s]*)$/.test(terms)) problems.push('Offer: OFFER_TERMS_LINK must be an https:// address or a page on this site such as /terms');
+  // The offer says no client details are needed. That is true only while the client list is switched off.
+  if (c.features?.clientList) problems.push('Offer: it says a label like "Client A" is enough, but FEATURE_CLIENT_LIST is on and the product then asks for client records. Switch it off before publishing this offer');
   for (const d of OFFER_DEPENDS_ON) if (!d.built) problems.push(`Offer: it promises "${d.promise}" (build item ${d.item}), which is not built yet`);
   return [...new Set(problems)];
 }

@@ -9,3 +9,9 @@ process.env.NIVIDA_FILES_DIR = join(dir, 'files');
 process.env.NIVIDA_QUIET = '1';
 process.env.PUBLIC_URL = '';
 export const TEST_DIR = dir;
+
+// The older tests exercise the parts that are switched off by default (client list, contracts, invoices),
+// so they run with the switches on. Tests of the default (switched-off) product import ./env-trial.js instead.
+process.env.FEATURE_CLIENT_LIST ??= '1';
+process.env.FEATURE_CONTRACTS ??= '1';
+process.env.FEATURE_INVOICES ??= '1';

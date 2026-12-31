@@ -1,4 +1,4 @@
-import { config } from '../config.js';
+import { config, featureOn } from '../config.js';
 import { html, raw, tr, notice, csrfField } from './ui.js';
 import { writeBlockReason } from '../services/plans.js';
 
@@ -11,6 +11,9 @@ export function homeFor(actor) {
   return actor.user.role === 'admin' ? '/admin' : '/dashboard';
 }
 
+/** Menu entries that belong to a switched part (config.features); hidden while the part is off. */
+const SWITCHED_NAV = { clients: 'clientList', contracts: 'contracts', invoices: 'invoices' };
+
 function firmNav(ctx, active) {
   const items = [
     ['dashboard', 'Dashboard', '/dashboard'],
@@ -20,7 +23,7 @@ function firmNav(ctx, active) {
     ['contracts', 'Contracts', '/contracts'],
     ['invoices', 'Invoices', '/invoices'],
     ['settings', 'Settings', '/settings'],
-  ];
+  ].filter(([k]) => !SWITCHED_NAV[k] || featureOn(SWITCHED_NAV[k]));
   return items.map(([k, label, href]) => html`<a href="${href}" class="${active === k ? 'active' : ''}"${active === k ? raw(' aria-current="page"') : ''}>${tr(ctx, label)}</a>`);
 }
 

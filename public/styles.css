@@ -202,6 +202,15 @@ ul.plain li { padding: 4px 0; }
 .check-item.s-missing, .check-item.s-expired { border-left-color: var(--bad); }
 .check-item.s-review, .check-item.s-todo { border-left-color: #f0b44c; }
 .check-item.s-met, .check-item.s-exempt { border-left-color: #6cc495; }
+.check-item.m-no_go { border-left-color: var(--bad); }
+.check-item.m-check { border-left-color: #f0b44c; }
+.check-item.m-go { border-left-color: #6cc495; }
+.mark-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.mark-form input[type="text"] { flex: 1 1 180px; width: auto; }
+.mark-buttons { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.mark-note { margin-top: 2px; }
+.label-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
+.label-form .field { flex: 1 1 220px; margin: 0; }
 .check-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .override summary { cursor: pointer; font-size: 0.82rem; color: var(--ink-2); padding: 4px 0; }
 .override form { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }

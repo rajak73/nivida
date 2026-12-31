@@ -94,3 +94,18 @@ Before switching it on, a person must:
 - [ ] Sign the promises to consultants in the name of the founder shown on the page.
 - [ ] Finish the build items the page promises (the `OFFER_DEPENDS_ON` list in `src/content/offer.js`). Each item's engineer sets its flag to built.
 
+## 9. Parts that are switched off
+
+Three parts of the product are off unless you turn them on in `nivida.env`:
+
+| Setting | Part | What is hidden while it is off |
+|---|---|---|
+| `FEATURE_CLIENT_LIST=1` | client list | clients, their documents and consent requests, per-client checks and client reports, price memory |
+| `FEATURE_CONTRACTS=1` | contracts | contracts, CRAC, buyer payment dates (needs the client list) |
+| `FEATURE_INVOICES=1` | invoices | your invoices to your clients and their statements (needs the client list) |
+
+- Nothing is deleted. Turning a switch on brings the part back with whatever data was stored.
+- With the client list off, a bid needs only a label such as "Client A". No client detail is asked for anywhere between sign-up and the checklist.
+- Offer v2 says "a label like Client A is enough", so `npm run offer -- check` reports a problem if `FEATURE_CLIENT_LIST` is on while `OFFER_V2=1`.
+- A seller who gave consent earlier can still open their consent link and withdraw while the client list is off. Erasing a client from the consultant's side (`/clients/<id>/erase`) needs the client list switched on.
+

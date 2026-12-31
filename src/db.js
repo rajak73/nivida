@@ -473,7 +473,23 @@ ALTER TABLE clients ADD COLUMN erased_at TEXT;
 ALTER TABLE check_overrides ADD COLUMN req_hash TEXT;
 `;
 
-const MIGRATIONS = [SCHEMA_V1, BILLING_V2, REVIEW_V3];
+// Trial offer v2: a bid can carry a free-text label instead of a client record, and one checklist of marks
+// (Go / Check / No-go) per bid. Used when the client list is switched off (FEATURE_CLIENT_LIST).
+const LABELS_V4 = `
+ALTER TABLE bids ADD COLUMN client_label TEXT;   -- free text such as "Client A"; never a client record
+CREATE TABLE bid_marks (
+  bid_id INTEGER NOT NULL REFERENCES bids(id) ON DELETE CASCADE,
+  req_key TEXT NOT NULL,
+  mark TEXT NOT NULL CHECK (mark IN ('go','check','no_go')),
+  note TEXT,
+  req_hash TEXT,                -- what the line asked when it was marked; a changed line goes back to Check
+  user_id INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (bid_id, req_key)
+);
+`;
+
+const MIGRATIONS = [SCHEMA_V1, BILLING_V2, REVIEW_V3, LABELS_V4];
 
 export function openDb(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
