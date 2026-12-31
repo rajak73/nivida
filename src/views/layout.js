@@ -49,6 +49,9 @@ export function render(ctx, { title, body, bare = false, active = ctx.active, br
   const block = a?.firm ? writeBlockReason(a.firm) : null;
   const trialDays = a?.firm?.plan === 'trial' && a.firm.trial_ends_at ? Math.ceil((new Date(a.firm.trial_ends_at) - Date.now()) / 86400000) : null;
   const flash = ctx.flash ? notice(ctx.flash.text, ctx.flash.type === 'ok' ? 'ok' : 'error') : '';
+  // Account messages are for the logged-in user. A bare page is a document that gets printed and handed to
+  // someone else (a client note, an invoice), so there they are shown on screen only.
+  const accountNotice = block ? notice(html`${block} <a href="/billing">Go to billing</a>`, 'error') : trialDays !== null && trialDays <= 7 && trialDays >= 0 ? notice(html`Your free trial ends in ${trialDays} day${trialDays === 1 ? '' : 's'}. <a href="/billing">Choose a plan</a>`, 'warn') : '';
   const doc = html`<!doctype html>
 <html lang="${lang || (ctx.lang === 'hi' ? 'hi' : 'en')}">
 <head>
@@ -84,8 +87,7 @@ ${
 </header>`
 }
 <main id="main" class="wrap main">
-${block ? notice(html`${block} <a href="/billing">Go to billing</a>`, 'error') : trialDays !== null && trialDays <= 7 && trialDays >= 0 ? notice(html`Your free trial ends in ${trialDays} day${trialDays === 1 ? '' : 's'}. <a href="/billing">Choose a plan</a>`, 'warn') : ''}
-${flash}
+${bare ? html`<div class="no-print">${accountNotice}${flash}</div>` : html`${accountNotice}${flash}`}
 ${body}
 </main>
 ${

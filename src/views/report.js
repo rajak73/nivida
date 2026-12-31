@@ -1,6 +1,8 @@
-// White-label client report: carries only the consultant firm's brand (panel: "branded only as the consultant's").
-import { html, fmtDate, fmtDateTime } from './ui.js';
+// The client note of a bid for one client record (client list switched on). It carries only the consultant's
+// firm name and phone, never the product name. The same rules as src/views/note.js, which holds the shared parts.
+import { html, fmtDateTime } from './ui.js';
 import { localTitle, localReason } from './report-i18n.js';
+import { noteHead, notePreparedBy, noteActions, aiWordingCaution, noteIdentity } from './note.js';
 
 const S = {
   en: {
@@ -65,8 +67,9 @@ export function reportStrings(lang) {
 
 export function whatsappText({ firm, client, bid, check, lang }) {
   const T = reportStrings(lang);
+  const who = noteIdentity(firm);
   return T.wa({
-    firm: firm.name,
+    firm: [who.name, who.phone].filter(Boolean).join(' · '),
     client: client.legal_name,
     bid: bid.bid_number || `#${bid.id}`,
     closes: bid.bid_end_at ? fmtDateTime(bid.bid_end_at) : '—',
@@ -92,17 +95,11 @@ export function clientReport(ctx, { firm, client, bid, check, lang }) {
       : '';
   };
   const wa = whatsappText({ firm, client, bid, check, lang });
-  const langLink = (k, label) => (k === lang ? html`<strong aria-current="true">${label}</strong>` : html`<a href="?lang=${k}" lang="${k}">${label}</a>`);
-  return html`<div class="report" lang="${lang}">
-  <div class="r-actions no-print" lang="en">
-    <button class="btn" type="button" data-print>Print / save as PDF</button>
-    <a class="btn ghost" href="https://wa.me/${client.contact_phone ? `91${client.contact_phone}` : ''}?text=${encodeURIComponent(wa)}" target="_blank" rel="noopener">Send summary on WhatsApp</a>
-    <span class="muted small">Language: ${langLink('en', 'English')} · ${langLink('hi', 'हिन्दी')} · ${langLink('gu', 'ગુજરાતી')}</span>
-  </div>
-  <header class="r-head">
-    <div><div class="r-firm">${firm.name}</div>${firm.brand_note ? html`<div class="r-small">${firm.brand_note}</div>` : ''}${firm.phone || firm.email ? html`<div class="r-small">${[firm.phone, firm.email].filter(Boolean).join(' · ')}</div>` : ''}</div>
-    <div class="r-date">${fmtDate(new Date().toISOString())}</div>
-  </header>
+  return html`<div class="report note" lang="${lang}">
+  ${noteActions({ text: wa, lang, phone: client.contact_phone || '' })}
+  ${aiWordingCaution(lang)}
+  <table class="note-frame"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>
+  ${noteHead(firm)}
   <h1>${T.title}</h1>
   <table class="r-meta"><tbody>
     <tr><th>${T.for}</th><td>${client.legal_name}${client.gstin ? ` (${client.gstin})` : ''}</td></tr>
@@ -115,6 +112,7 @@ export function clientReport(ctx, { firm, client, bid, check, lang }) {
   ${sec(T.todo, items.filter((i) => i.status === 'todo'))}
   ${sec(T.review, items.filter((i) => i.status === 'review'))}
   ${sec(T.ok, items.filter((i) => ['met', 'exempt', 'na'].includes(i.status)))}
-  <footer class="r-foot"><p>${T.note}</p><p>${T.prepared}: ${firm.legal_name || firm.name}${firm.gstin ? ` · GSTIN ${firm.gstin}` : ''}</p></footer>
+  <footer class="r-foot"><p>${T.note}</p><p>${T.prepared}: ${notePreparedBy(firm)}</p></footer>
+  </td></tr></tbody></table>
 </div>`;
 }

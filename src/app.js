@@ -22,6 +22,7 @@ import * as cv from './views/clients.js';
 import * as bv from './views/bids.js';
 import * as mv from './views/misc.js';
 import { clientReport } from './views/report.js';
+import { packNote, noteLang } from './views/note.js';
 import { offerPage } from './views/offer.js';
 import { registerContracts } from './routes/contracts.js';
 import { registerBilling } from './routes/billing.js';
@@ -430,6 +431,14 @@ export function createApp(db) {
     const { a, bid, reqs } = bidView(ctx, id);
     ck.setMark(db, a, bid, reqs, String(ctx.form.req_key || ''), { mark: ctx.form.mark, note: ctx.form.note });
     return ctx.ok(`/bids/${bid.id}#${ck.lineId(ctx.form.req_key)}`, 'Mark saved.');
+  });
+  // The client note of a label checklist: only the consultant's firm name and phone, never the product name.
+  r.get('/bids/:id/note', F, (ctx, { id }) => {
+    if (featureOn('clientList')) throw notFound('Page'); // with client records, each client has its own note
+    const { a, bid, reqs } = bidView(ctx, id);
+    const checklist = ck.packChecklist(db, bid, reqs);
+    const lang = noteLang(ctx.req.query.get('lang'));
+    return page(ctx, 'bids', `${checklist.label} — ${bid.bid_number || 'bid'}`, packNote(ctx, { firm: a.firm, bid, checklist, lang }), { bare: true, brand: a.firm.name });
   });
   r.post('/bids/:id/check-all', F, (ctx, { id }) => {
     const n = bids.checkAllClients(db, actor(ctx), id);

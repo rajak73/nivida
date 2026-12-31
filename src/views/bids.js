@@ -142,12 +142,12 @@ function labelChecklist(ctx, bid, cl) {
   const line = (l) => html`<li class="check-item m-${l.mark}" id="${lineId(l.key)}">
       <div class="check-head">${markBadge(l.mark)} <strong>${l.title}</strong>${l.mandatory ? '' : html` <span class="muted small">(${tr(ctx, 'Optional').toLowerCase()})</span>`}${l.confidence === 'low' ? html` <span class="badge warn" title="This clause may not have been read correctly">Verify</span>` : ''}${l.source === 'ai' ? html` <span class="badge muted" title="Read by the AI model">AI</span>` : ''}</div>
       ${l.detail ? html`<div class="muted small">${l.detail}</div>` : ''}
-      ${l.note ? html`<div class="small mark-note">${l.by && !/^Your earlier mark/.test(l.note) ? `${l.by}: ` : ''}${l.note}</div>` : ''}
+      ${l.note ? html`<div class="small mark-note">${l.by && !l.auto ? `${l.by}: ` : ''}${l.note}</div>` : ''}
       ${citeBlock(l.cites)}
       ${form(
         ctx,
         `${base}/marks`,
-        html`<input type="hidden" name="req_key" value="${l.key}">${input('note', l.marked && !/^Your earlier mark/.test(l.note) ? l.note : '', { max: 300, placeholder: 'Your note (optional)', label: `Note on “${l.title}”` })}
+        html`<input type="hidden" name="req_key" value="${l.key}">${input('note', l.marked && !l.auto ? l.note : '', { max: 300, placeholder: 'Your note (optional, shown on the client note)', label: `Note on “${l.title}”` })}
         <span class="mark-buttons">${Object.entries(MARKS).map(([m, text]) => html`<button class="btn small ${l.marked && l.mark === m ? '' : 'ghost'}" type="submit" name="mark" value="${m}"${l.marked && l.mark === m ? raw(' aria-pressed="true"') : ''}>${text}</button>`)}</span>`,
         { cls: 'mark-form' },
       )}
@@ -160,7 +160,7 @@ function labelChecklist(ctx, bid, cl) {
       ${x.lines.length ? html`<ul class="checks">${x.lines.map(line)}</ul>` : html`<p class="muted small">Nothing was found for this section in the files that were read. That does not mean the bid asks for nothing here: read the bid document.</p>`}</section>`,
     )}
     ${cl.notes.length ? html`<section class="check-group" id="section-notes"><h3>Good to know <span class="muted">(${cl.notes.length})</span></h3><ul class="reqs">${cl.notes.map((r) => html`<li class="req"><div class="req-title">${r.title}</div>${r.detail ? html`<div class="req-detail">${r.detail}</div>` : ''}${citeBlock(r.cites)}</li>`)}</ul></section>` : ''}`;
-  return card(`Checklist for ${cl.label}`, body, { actions: html`<a href="${base}?conditions=1#group-conditions" class="small">Show contract conditions</a>`, id: 'checklist' });
+  return card(`Checklist for ${cl.label}`, body, { actions: html`<a href="${base}/note" class="btn small">Client note</a> <a href="${base}?conditions=1#group-conditions" class="small">Show contract conditions</a>`, id: 'checklist' });
 }
 
 export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, versions, attachments, checklist = null }) {

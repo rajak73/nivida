@@ -260,7 +260,7 @@ export function requirementsForBid(db, bid) {
     }
   }
   for (const a of scanned)
-    merged.push({ key: `review:scan:${a.label}`, group: 'review', title: `Read "${a.label}" by hand: it is a scan Nivida cannot read`, detail: '', check: { type: 'review' }, docTypes: [], mandatory: true, cites: [{ page: 1, ref: a.label, quote: 'Scanned PDF (no text layer)' }], confidence: 'low', source: 'attachment', exemptions: {}, params: {} });
+    merged.push({ key: `review:scan:${a.label}`, group: 'review', title: `Read "${a.label}" by hand: it is a scan and was not read`, detail: '', check: { type: 'review' }, docTypes: [], mandatory: true, cites: [{ page: 1, ref: a.label, quote: 'Scanned PDF (no text layer)' }], confidence: 'low', source: 'attachment', exemptions: {}, params: {} });
   return merged;
 }
 

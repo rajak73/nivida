@@ -18,7 +18,7 @@ const pdf = (data, name = 'bid.pdf') => ({ file: { name, type: 'application/pdf'
 const count = (db, table) => db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n;
 
 test('the three switches are off by default, and contracts or invoices need the client list', () => {
-  assert.deepEqual(config.features, { contracts: false, invoices: false, clientList: false });
+  assert.deepEqual(config.features, { contracts: false, invoices: false, clientList: false, noteFirmDetails: false });
   assert.equal(featureOn('clientList'), false);
   assert.equal(featureOn('contracts'), false);
   assert.equal(featureOn('invoices'), false);

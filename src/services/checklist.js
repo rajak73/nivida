@@ -75,6 +75,8 @@ export function packChecklist(db, bid, reqs) {
       marked: !!current,
       note: current ? m.note || '' : '',
       by: current ? m.user_name || '' : '',
+      // A note written by the program when a newer file changed the line (no user): never shown to a client.
+      auto: !!current && m.user_id === null,
       cleared: !!m && !current,
     });
   }
@@ -123,7 +125,7 @@ export function resetChangedMarks(db, bid, reqs) {
     if (r && m.req_hash === reqHash(r)) continue;
     if (m.mark === 'check' && m.req_hash === null) continue; // already reset
     const was = `Your earlier mark (${MARKS[m.mark]}) was cleared: this line ${r ? 'changed' : 'is no longer'} in the newer files.`;
-    db.prepare('UPDATE bid_marks SET mark = ?, note = ?, req_hash = ?, updated_at = ? WHERE bid_id = ? AND req_key = ?').run('check', was, r ? reqHash(r) : null, nowIso(), bid.id, m.req_key);
+    db.prepare('UPDATE bid_marks SET mark = ?, note = ?, req_hash = ?, user_id = NULL, updated_at = ? WHERE bid_id = ? AND req_key = ?').run('check', was, r ? reqHash(r) : null, nowIso(), bid.id, m.req_key);
     n++;
   }
   return n;

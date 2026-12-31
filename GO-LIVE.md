@@ -109,3 +109,12 @@ Three parts of the product are off unless you turn them on in `nivida.env`:
 - Offer v2 says "a label like Client A is enough", so `npm run offer -- check` reports a problem if `FEATURE_CLIENT_LIST` is on while `OFFER_V2=1`.
 - A seller who gave consent earlier can still open their consent link and withdraw while the client list is off. Erasing a client from the consultant's side (`/clients/<id>/erase`) needs the client list switched on.
 
+## 10. The client note
+
+A client note (the checklist written for the consultant's own client) carries the consultant's firm name and phone from Settings, and nothing else about who made it. The product name is not in the note, its page title, its WhatsApp text or its links; `test/note.test.js` fails if it ever appears.
+
+- "Save as PDF" is the browser's own print. The file name and the PDF title come from the page title, which is "label, bid number, firm name". The note prints on a page with no margin so that the browser has no room for its own header and footer (page address, date). **A person must print one note from Chrome on a computer and one from an Android phone and look at the PDF**: no page address, no date line, and a normal margin on every sheet. Other browsers may need "Headers and footers" switched off in the print window; the note screen says so.
+- The Hindi and Gujarati wording of the note was written by an AI model. Until a native reader has corrected a language, the note screen warns the consultant. After the reading, list the language in `NOTE_LANGS_CHECKED` (for example `en,hi`).
+- The foot of the note says it was prepared "with the help of software", and marks points read by an AI model as "AI". This is deliberate: the consultant's client is told plainly.
+- `FEATURE_NOTE_FIRM_DETAILS=1` brings back the older extra lines (tag line, email, legal name, GSTIN). Leave it off for the two-week test.
+

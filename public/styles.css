@@ -303,6 +303,14 @@ mark.ph { background: var(--warn-soft); color: var(--warn); font-weight: 700; pa
 .r-v-no_go { background: #fde9e7; color: #b42318; }
 .r-v-check { background: #fff3dc; color: #9a5b00; }
 .r-foot { margin-top: 18px; border-top: 1px solid #ccc; padding-top: 8px; font-size: 0.85rem; color: #444; }
+.r-m-go { color: #157a46; }
+.r-m-check { color: #9a5b00; }
+.r-m-no_go { color: #b42318; }
+.note-frame { width: 100%; border-collapse: collapse; }
+.note-frame > thead > tr > td, .note-frame > tfoot > tr > td, .note-frame > tbody > tr > td { padding: 0; border: 0; }
+.r-watext { margin: 0 0 12px; }
+.r-watext summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+.r-watext textarea { width: 100%; margin: 6px 0; font: inherit; }
 
 @media print {
   @page { margin: 12mm; }
@@ -310,6 +318,11 @@ mark.ph { background: var(--warn-soft); color: var(--warn); font-weight: 700; pa
   body { background: #fff; font-size: 12pt; }
   .main { padding: 0; min-height: 0; }
   .report { padding: 0; max-width: none; }
+  /* A client note is printed on a page with no margin, so the browser has no room for its own header and footer
+     (page address, date, page title). The frame's empty head and foot rows give every sheet its margin instead. */
+  @page clientnote { margin: 0; }
+  .report.note { page: clientnote; padding: 0 12mm; }
+  .note-frame > thead > tr > td, .note-frame > tfoot > tr > td { height: 12mm; }
   a { color: inherit; text-decoration: none; }
   .r-verdict, .badge, .inv-stamp, .pinv-stamp { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .r-verdict { border: 1px solid currentColor; }

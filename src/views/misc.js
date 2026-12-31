@@ -163,7 +163,6 @@ export function settings(ctx, { tab, firm, users, usage, referralLink, inviteLin
   const me = ctx.actor.user;
   // Invoice details and the extra report line belong to switched parts; their stored values are kept while hidden.
   const invoices = featureOn('invoices');
-  const clientList = featureOn('clientList');
   const t = tabs(
     [
       ['firm', tr(ctx, 'Firm profile'), '/settings'],
@@ -207,20 +206,20 @@ export function settings(ctx, { tab, firm, users, usage, referralLink, inviteLin
       ? form(
           ctx,
           '/settings/firm',
-          html`<div class="grid2">
+          html`<p class="muted small">A client note carries only your firm name and phone. Our product name is not on it.</p><div class="grid2">
       ${field('Firm name (shown on client notes)', input('name', firm.name, { required: true, max: 120 }))}
       ${field('Phone (shown on client notes)', input('phone', firm.phone, { type: 'tel', max: 14 }))}
       ${invoices ? field('Legal name (for invoices)', input('legal_name', firm.legal_name, { max: 160 })) : ''}
       ${invoices ? field('GSTIN', input('gstin', firm.gstin, { max: 15, placeholder: '24ABCDE1234F1Z5' }), { hint: 'Leave empty if your firm is not GST-registered: invoices then carry no GST.' }) : ''}
       ${invoices ? field('State', select('state_code', STATES, firm.state_code || '')) : ''}
-      ${field('Email', input('email', firm.email, { type: 'email', max: 254 }))}
+      ${field('Email', input('email', firm.email, { type: 'email', max: 254 }), { hint: featureOn('noteFirmDetails') ? '' : 'Not shown on client notes.' })}
       ${invoices ? field('Your UPI ID (clients pay you directly)', input('upi_vpa', firm.upi_vpa, { max: 100, placeholder: 'yourfirm@okhdfcbank' })) : ''}
       ${invoices ? field('Invoice number prefix', input('invoice_prefix', firm.invoice_prefix, { max: 8 })) : ''}
       ${invoices ? field('GST rate on your fees', select('fee_gst_rate_bp', { 1800: '18%', 1200: '12%', 500: '5%', 0: 'Not registered / exempt (0%)' }, String(firm.fee_gst_rate_bp))) : ''}
       ${invoices ? field('SAC code for your fees', input('sac_code', firm.sac_code, { max: 8 })) : ''}
       </div>
       ${invoices ? field('Address', textarea('address', firm.address, { rows: 2, max: 400 })) : ''}
-      ${clientList ? field('Line under your name on client reports', input('brand_note', firm.brand_note, { max: 200, placeholder: 'e.g. GeM registration, bidding and compliance — Rajkot' })) : ''}
+      ${featureOn('noteFirmDetails') ? field('Line under your name on client notes', input('brand_note', firm.brand_note, { max: 200, placeholder: 'e.g. GeM registration, bidding and compliance — Rajkot' })) : ''}
       ${button(tr(ctx, 'Save'))}`,
         )
       : notice('Only the firm owner can change the firm profile.', 'info');

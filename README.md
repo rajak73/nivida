@@ -6,7 +6,7 @@
 - **One bid upload checks every client** — Nivida reads the GeM bid PDF (both the 2024 and 2026 layouts), including the buyer-added terms (ATC), and gives each client **Go / Check / No-go** with a "missing" list. **Every item is cited to its page and clause.** Clients whose product categories match the bid are offered first, and each client page lists the open bids that match.
 - **Corrigenda** — upload the amended bid: see exactly what changed; every client is re-checked.
 - **Deadlines** — bid end/opening, pre-bid, the 4-day ATC objection window, hard-copy delivery, the 48-hour window after a technical rejection, document expiry, contract dates; reminders by email (and WhatsApp for people who opted in).
-- **White-label client reports** in English, Hindi and Gujarati, printable and shareable on WhatsApp.
+- **Client notes under the consultant's own name** in English, Hindi and Gujarati, printable and shareable on WhatsApp. A note shows only the consultant's firm name and phone; the product name is nowhere on it (`test/note.test.js` searches every output for it).
 - **After winning** — contracts, CRAC, invoice, the buyer's payment deadline, ageing, and a GeM-incident / CPGRAMS complaint draft.
 - **Billing your clients** — GST invoices with your own UPI QR (money goes straight to you).
 - **Plans and metering**, admin console, extraction-feedback queue.

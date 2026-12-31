@@ -7,6 +7,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const env = process.env;
 const int = (v, d) => (v === undefined || v === '' ? d : Number.parseInt(v, 10));
 const bool = (v, d = false) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.test(v));
+const list = (v) => String(v || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
 const demo = bool(env.NIVIDA_DEMO);
 const dataDir = env.NIVIDA_DATA_DIR || join(ROOT, 'data');
@@ -93,6 +94,15 @@ export const config = {
     contracts: bool(env.FEATURE_CONTRACTS, false),
     invoices: bool(env.FEATURE_INVOICES, false),
     clientList: bool(env.FEATURE_CLIENT_LIST, false),
+    // A client note carries only the consultant's firm name and phone. On: it also shows the older extra
+    // lines (the firm's tag line, email, legal name and GSTIN).
+    noteFirmDetails: bool(env.FEATURE_NOTE_FIRM_DETAILS, false),
+  },
+
+  // Client note. Languages whose wording a native reader on the team has checked. For any other language the
+  // note screen tells the consultant that an AI model wrote the wording and nobody has checked it yet.
+  note: {
+    checkedLangs: list(env.NOTE_LANGS_CHECKED || 'en'),
   },
 
   // Post-award: default buyer payment window after CRAC when the bid does not state one (verify against current GeM GTC).
@@ -103,9 +113,9 @@ export const config = {
  * Is a switched part on? Contracts and invoices are kept per client, so they also need the client list.
  * Read at request time, so a changed setting needs only a restart and tests can flip it.
  */
+const NEEDS_CLIENT_LIST = ['contracts', 'invoices'];
 export function featureOn(name, c = config) {
-  if (name === 'clientList') return !!c.features.clientList;
-  return !!c.features[name] && !!c.features.clientList;
+  return !!c.features[name] && (!NEEDS_CLIENT_LIST.includes(name) || !!c.features.clientList);
 }
 
 /** Problems that must be fixed before a real launch. The server refuses to start with any of them. */

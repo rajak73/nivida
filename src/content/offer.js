@@ -39,7 +39,7 @@ export const settingName = (token, version) => `${PLACEHOLDERS[token].setting}${
  */
 export const OFFER_DEPENDS_ON = [
   { item: 4, built: true, promise: 'a bid needs only a label such as "Client A", with no client record' },
-  { item: 5, built: false, promise: 'the client note carries only the consultant’s firm name and phone' },
+  { item: 5, built: true, promise: 'the client note carries only the consultant’s firm name and phone' },
   { item: 6, built: false, promise: 'the checklist starts with what was read and what was not read' },
   { item: 7, built: false, promise: 'one bid pack (main PDF, attached files, corrigenda) is one bid, with file name and page on every line' },
   { item: 8, built: false, promise: 'a named team member checks each checklist before the user sees it' },
