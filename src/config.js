@@ -1,6 +1,7 @@
 // All settings come from environment variables (see deploy/nivida.env.example).
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { offerProblems } from './content/offer.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const env = process.env;
@@ -71,6 +72,20 @@ export const config = {
     maxRetries: int(env.AI_MAX_RETRIES, 2),
   },
 
+  // Offer v2 (the new landing page and first message). Off until every placeholder is filled by a person
+  // and everything the page promises is built: see src/content/offer.js and GO-LIVE.md.
+  offer: {
+    v2: bool(env.OFFER_V2, false),
+    founderName: env.OFFER_FOUNDER_NAME || '',
+    city: env.OFFER_CITY || '',
+    phone: env.OFFER_PHONE || '',
+    termsLink: env.OFFER_TERMS_LINK || '',
+    // Sentences, so each of the three versions (English, Hindi, Hindi in Roman letters) needs its own.
+    gstLine: { en: env.OFFER_GST_LINE || '', hi: env.OFFER_GST_LINE_HI || '', 'hi-latn': env.OFFER_GST_LINE_HI_LATN || '' },
+    accuracyLine: { en: env.OFFER_ACCURACY_LINE || '', hi: env.OFFER_ACCURACY_LINE_HI || '', 'hi-latn': env.OFFER_ACCURACY_LINE_HI_LATN || '' },
+    aiTrainingLine: { en: env.OFFER_AI_TRAINING_LINE || '', hi: env.OFFER_AI_TRAINING_LINE_HI || '', 'hi-latn': env.OFFER_AI_TRAINING_LINE_HI_LATN || '' },
+  },
+
   // Post-award: default buyer payment window after CRAC when the bid does not state one (verify against current GeM GTC).
   defaultPaymentDays: int(env.DEFAULT_PAYMENT_DAYS, 10),
 };
@@ -88,5 +103,7 @@ export function productionConfigProblems(c = config) {
   if (!['msg91', '2factor'].includes(c.sms.provider) || !c.sms.key) p.push('SMS_PROVIDER (msg91 or 2factor) and SMS_API_KEY are required for seller consent OTPs');
   if (!c.email.provider) p.push('EMAIL_PROVIDER (resend or webhook) is required for password resets and reminders');
   if (c.ai.enabled && !c.ai.apiKey) p.push('AI_ATC_ENABLED is on but ANTHROPIC_API_KEY is missing');
+  // The new offer page must not go out with a placeholder in it, or promising what is not built.
+  if (c.offer?.v2) p.push(...offerProblems(c));
   return p;
 }

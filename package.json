@@ -20,6 +20,7 @@
     "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js",
     "backup": "node --disable-warning=ExperimentalWarning scripts/backup.js",
     "release": "node --disable-warning=ExperimentalWarning scripts/release.js",
-    "preflight": "node --disable-warning=ExperimentalWarning scripts/preflight.js"
+    "preflight": "node --disable-warning=ExperimentalWarning scripts/preflight.js",
+    "offer": "node --disable-warning=ExperimentalWarning scripts/offer.js"
   }
 }

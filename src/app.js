@@ -21,6 +21,7 @@ import * as cv from './views/clients.js';
 import * as bv from './views/bids.js';
 import * as mv from './views/misc.js';
 import { clientReport } from './views/report.js';
+import { offerPage } from './views/offer.js';
 import { registerContracts } from './routes/contracts.js';
 import { registerBilling } from './routes/billing.js';
 import { registerAdmin } from './routes/admin.js';
@@ -46,10 +47,16 @@ export function createApp(db) {
     if (ctx.actor) return ctx.redirect(homeFor(ctx.actor));
     const ref = ctx.req.query.get('ref');
     if (ref && /^[A-Z0-9]{4,12}$/i.test(ref)) ctx.setCookies.push(cookieStr(REF_COOKIE, ref.toUpperCase(), { maxAge: 30 * 86400 }));
+    // Offer v2 is behind a switch (OFFER_V2). Off: the old landing page, unchanged.
+    if (config.offer.v2) {
+      const o = offerPage(config, ctx.req.query.get('v'));
+      return page(ctx, '', o.title, o.body, { status: o.status, ...o.opts });
+    }
     return page(ctx, '', '', pub.landing(ctx));
   });
   r.get('/healthz', () => ({ status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: 'ok' }));
-  r.get('/pricing', (ctx) => page(ctx, '', 'Pricing', pub.pricing(ctx)));
+  // With offer v2 the price is one section of the offer page; the old pricing page stays for when it is off.
+  r.get('/pricing', (ctx) => (config.offer.v2 ? ctx.redirect('/#price') : page(ctx, '', 'Pricing', pub.pricing(ctx))));
   r.get('/terms', (ctx) => page(ctx, '', 'Terms', pub.terms(ctx)));
   r.get('/privacy', (ctx) => page(ctx, '', 'Privacy', pub.privacy(ctx)));
   r.get('/grievance', (ctx) => page(ctx, '', 'Grievance officer', pub.grievance(ctx)));

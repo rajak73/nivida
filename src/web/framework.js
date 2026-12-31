@@ -202,7 +202,7 @@ export function createHandler(db, router, deps) {
     };
     ctx.ok = (location, text) => ctx.redirect(location, ['ok', text]);
     ctx.fail = (location, text) => ctx.redirect(location, ['error', text]);
-    ctx.page = (title, body, { status = 200, bare = false, brand = null } = {}) => ({ status, body: deps.render(ctx, { title, body, bare, brand }) });
+    ctx.page = (title, body, { status = 200, ...opts } = {}) => ({ status, body: deps.render(ctx, { title, body, ...opts }) });
     ctx.back = (fallback) => {
       const ref = req.headers.referer;
       if (!ref) return fallback;

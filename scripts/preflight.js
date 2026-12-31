@@ -2,24 +2,12 @@
 // Prints every problem in plain words and exits 1 if any. With "get KEY" it prints one value (used by setup.sh).
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from '../src/lib/envfile.js';
 
 const [file, cmd, key] = process.argv.slice(2);
 if (!file || !existsSync(file)) {
   console.error('Usage: node scripts/preflight.js <settings file>   (copy deploy/nivida.env.example to start)');
   process.exit(2);
-}
-export function parseEnv(text) {
-  const out = {};
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
-    const i = line.indexOf('=');
-    if (i < 1) continue;
-    let v = line.slice(i + 1).trim();
-    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
-    out[line.slice(0, i).trim()] = v;
-  }
-  return out;
 }
 const vals = parseEnv(readFileSync(file, 'utf8'));
 if (cmd === 'get') {

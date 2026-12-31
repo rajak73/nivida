@@ -40,8 +40,9 @@ npm run backtest    # reader accuracy against independently labelled public bids
 | `src/services/` | accounts, clients, consent, vault, bids, checks, deadlines, outbox, plans, billing, awards, client billing, jobs |
 | `src/routes/`, `src/app.js` | HTTP routes |
 | `src/views/` | server-rendered HTML (strict CSP: no inline scripts or styles) |
+| `src/content/` | offer v2: the new landing page and first-message text in English, Hindi and Hindi in Roman letters (off until `OFFER_V2=1`; see GO-LIVE.md section 8) |
 | `src/web/` | tiny framework: router, sessions, CSRF, flash, i18n |
-| `scripts/` | seed, backtest, backup, release, preflight, create-admin |
+| `scripts/` | seed, backtest, backup, release, preflight, create-admin, offer (placeholder check and first-message text) |
 | `deploy/` | systemd unit, Caddy template, env example, one-command setup and update |
 | `GO-LIVE.md` | the founder's launch guide |
 

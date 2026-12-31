@@ -36,19 +36,23 @@ function adminNav(active) {
   return items.map(([k, label, href]) => html`<a href="${href}" class="${active === k ? 'active' : ''}"${active === k ? raw(' aria-current="page"') : ''}>${label}</a>`);
 }
 
-export function render(ctx, { title, body, bare = false, active = ctx.active, brand = null }) {
+/**
+ * `brand` puts the consultant's own name in the title and drops our description (client-facing pages).
+ * `lang`, `description`, `noindex` and `offerNav` are used by the offer page (src/views/offer.js).
+ */
+export function render(ctx, { title, body, bare = false, active = ctx.active, brand = null, lang = null, description = null, noindex = false, offerNav = null }) {
   const a = ctx.actor;
   const unread = a?.firm ? ctx.db.prepare('SELECT COUNT(*) n FROM notifications WHERE firm_id = ? AND read_at IS NULL').get(a.firm.id).n : 0;
   const block = a?.firm ? writeBlockReason(a.firm) : null;
   const trialDays = a?.firm?.plan === 'trial' && a.firm.trial_ends_at ? Math.ceil((new Date(a.firm.trial_ends_at) - Date.now()) / 86400000) : null;
   const flash = ctx.flash ? notice(ctx.flash.text, ctx.flash.type === 'ok' ? 'ok' : 'error') : '';
   const doc = html`<!doctype html>
-<html lang="${ctx.lang === 'hi' ? 'hi' : 'en'}">
+<html lang="${lang || (ctx.lang === 'hi' ? 'hi' : 'en')}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title ? `${title} · ` : ''}${brand || 'Nivida'}</title>
-${brand ? '' : html`<meta name="description" content="Nivida: the bid desk for government-tender consultants in India.">`}
+${brand ? '' : html`<meta name="description" content="${description || 'Nivida: the bid desk for government-tender consultants in India.'}">`}${noindex ? raw('\n<meta name="robots" content="noindex">') : ''}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/styles.css">
 <script src="/static/app.js" defer></script>
@@ -69,7 +73,9 @@ ${
       ${a.firm ? html`<a class="bell" href="/notifications" title="${tr(ctx, 'Notifications')}" aria-label="${tr(ctx, 'Notifications')}${unread ? ` (${unread})` : ''}">🔔${unread ? html`<span class="dot">${unread > 99 ? '99+' : unread}</span>` : ''}</a>` : ''}
       <form method="post" action="/logout" class="inline">${csrfField(ctx)}<button class="linklike" type="submit">${tr(ctx, 'Log out')}</button></form>
     </div>`
-        : html`<nav class="mainnav open" aria-label="Main"><a href="/#how">How it works</a><a href="/pricing">Pricing</a><a href="/login">Log in</a><a class="btn small" href="/signup">Start free trial</a></nav>`
+        : offerNav
+          ? html`<nav class="mainnav open offer-nav" aria-label="Main">${offerNav.map(([label, href, cls]) => html`<a${cls ? raw(` class="${cls}"`) : ''} href="${href}">${label}</a>`)}</nav>`
+          : html`<nav class="mainnav open" aria-label="Main"><a href="/#how">How it works</a><a href="/pricing">Pricing</a><a href="/login">Log in</a><a class="btn small" href="/signup">Start free trial</a></nav>`
     }
   </div>
 </header>`
@@ -84,7 +90,7 @@ ${
     ? ''
     : html`<footer class="footer"><div class="wrap footer-inner">
   <div><strong>Nivida</strong> · run by ${config.operator.legalName || config.operator.name}</div>
-  <nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/grievance">Grievance officer</a><a href="/pricing">Pricing</a><a href="mailto:${config.operator.email}">Support</a></nav>
+  <nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/grievance">Grievance officer</a><a href="${config.offer.v2 ? '/#price' : '/pricing'}">Pricing</a><a href="mailto:${config.operator.email}">Support</a></nav>
   <div class="muted small">Nivida is not affiliated with the Government e-Marketplace or any government body. Always verify requirements in the official bid document before you submit.</div>
 </div></footer>`
 }

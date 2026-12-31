@@ -75,3 +75,22 @@ It installs Node 22 and Caddy (automatic HTTPS), checks your settings again, sta
   2. with one consultant, compare Nivida's checklist against their own reading for ~10 real bids;
   3. clean round 4: GeM no longer serves bid PDFs to scripts, so download ~55 recent bids by hand into `~/nivida-corpus/fresh3/raw/` and follow the steps in `docs/accuracy-history.md`.
 - [ ] First customers: call 10 GeM consultants who file bids for 10+ clients (they list themselves on Google, IndiaMART and Justdial). Offer the 30-day trial and onboarding help. The panel's test for this business: **will 10 consultants pay ₹2,999/month after the trial?**
+
+## 8. Offer v2 (the two-week test with consultants)
+
+The new landing page and the first-message text live in `src/content/offer.js`, in three versions: English (`/?v=en`), Hindi in Devanagari (`/?v=hi`) and Hindi in Roman letters (`/?v=hi-latn`). They are **off** until you set `OFFER_V2=1`. The old landing and pricing pages stay as they are while it is off.
+
+- Details only the team knows are placeholders in square brackets: `[FOUNDER NAME]`, `[CITY]`, `[PHONE]`, `[LEGAL NAME]`, `[GST LINE]`, `[ACCURACY LINE]`, `[TERMS LINK]`, `[AI TRAINING LINE]`. Fill them in `nivida.env` (the `OFFER_*` lines). Nothing is typed into the code.
+- `npm run offer -- check nivida.env` lists every placeholder that is still empty and every promise on the page that the product does not keep yet. It exits with an error until the list is empty.
+- With `OFFER_V2=1` and anything left on that list, `npm run preflight` fails, `deploy/setup.sh` stops, and the server refuses to start. If someone forces a start anyway, the page answers "not published yet" instead of showing a placeholder.
+- To proofread a draft on your own laptop: `OFFER_V2=1 npm run demo`, then open `http://localhost:3000/?v=hi`. Unfilled placeholders are highlighted and the page is marked as a draft.
+- `npm run offer -- first-message nivida.env` prints the first message in the three versions for you to copy by hand. The app sends nothing. Add `--draft` to read it before it is ready.
+
+Before switching it on, a person must:
+
+- [ ] Settle the accuracy line. Read `docs/accuracy-statement.md`, decide what may be said, then fill `OFFER_ACCURACY_LINE` in all three versions. Until then it stays empty and the page stays off.
+- [ ] Read the AI provider's terms and write the true AI-training line.
+- [ ] Have a Hindi speaker on the team read both Hindi versions aloud and correct them. They were written by an AI model.
+- [ ] Sign the promises to consultants in the name of the founder shown on the page.
+- [ ] Finish the build items the page promises (the `OFFER_DEPENDS_ON` list in `src/content/offer.js`). Each item's engineer sets its flag to built.
+
