@@ -43,6 +43,8 @@ npm run backtest    # reader accuracy against independently labelled public bids
 
 `docs/accuracy.md` has the latest back-test report (read its first note: which numbers are held-out and which are development scores).
 
+`docs/accuracy-statement.md` sets out, in the documents' own words, what the published figure was and was not measured on, and where the documents do not agree. A person must settle the accuracy line from it before any figure is shown to anyone.
+
 ## Layout
 
 | Path | What |
