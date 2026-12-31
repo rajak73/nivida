@@ -1,6 +1,6 @@
 # Nivida accuracy back-test — holdout set (development score; see accuracy-history.md)
 
-Run on 2026-11-14 against 51 public GeM bids labelled independently by reading the text (/Users/rajakumar/nivida-corpus/holdout). Whether this set is clean or a development set is recorded in docs/accuracy-history.md.
+Run on 2026-11-14 against 51 public GeM bids labelled independently by reading the text (~/nivida-corpus/holdout). Whether this set is clean or a development set is recorded in docs/accuracy-history.md.
 
 ## Summary
 

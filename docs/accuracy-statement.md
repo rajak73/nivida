@@ -46,7 +46,7 @@ Its summary table:
 
 30. The report says:
 
-> Run on 2026-11-14 against 30 public GeM bids labelled independently by reading the text (/Users/rajakumar/nivida-corpus/fresh2).
+> Run on 2026-11-14 against 30 public GeM bids labelled independently by reading the text (~/nivida-corpus/fresh2).
 
 The team's own gate asks for more bids than that. `docs/accuracy-history.md`:
 

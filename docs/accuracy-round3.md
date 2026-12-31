@@ -1,6 +1,6 @@
 # Clean held-out accuracy — round 3 (30 bids, run once before any tuning)
 
-Run on 2026-11-14 against 30 public GeM bids labelled independently by reading the text (/Users/rajakumar/nivida-corpus/fresh2). Whether this set is clean or a development set is recorded in docs/accuracy-history.md.
+Run on 2026-11-14 against 30 public GeM bids labelled independently by reading the text (~/nivida-corpus/fresh2). Whether this set is clean or a development set is recorded in docs/accuracy-history.md.
 
 ## Summary
 
