@@ -489,7 +489,16 @@ CREATE TABLE bid_marks (
 );
 `;
 
-const MIGRATIONS = [SCHEMA_V1, BILLING_V2, REVIEW_V3, LABELS_V4];
+// "What we read and did not read": per-page text counts and the other files a bid PDF names (bid_docs.coverage),
+// and, per bid, the name each file was uploaded under and what kind of buyer file it is.
+const COVERAGE_V5 = `
+ALTER TABLE bid_docs ADD COLUMN coverage TEXT;          -- JSON from docCoverage(); NULL = read before this check existed
+ALTER TABLE bid_versions ADD COLUMN file_name TEXT;     -- the name this firm uploaded the file under
+ALTER TABLE bid_attachments ADD COLUMN file_name TEXT;
+ALTER TABLE bid_attachments ADD COLUMN kind TEXT;       -- atc | specification | scope | boq | corrigendum | other
+`;
+
+const MIGRATIONS = [SCHEMA_V1, BILLING_V2, REVIEW_V3, LABELS_V4, COVERAGE_V5];
 
 export function openDb(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });

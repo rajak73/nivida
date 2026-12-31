@@ -71,7 +71,7 @@ export function evaluate(reqs, profile, { bidEnd, overrides = new Map() } = {}) 
   const dpiit = validDocs(documents, ['dpiit_certificate'], onDate).valid;
 
   for (const r of reqs) {
-    const it = { key: r.key, group: r.group, title: r.title, detail: r.detail || '', mandatory: !!r.mandatory, cites: r.cites, confidence: r.confidence, docs: [], status: 'info', reason: '' };
+    const it = { key: r.key, group: r.group, title: r.title, detail: r.detail || '', mandatory: !!r.mandatory, cites: r.cites, confidence: r.confidence, docs: [], status: 'info', reason: '', locked: !!r.locked };
     const docTypes = r.docTypes || [];
     const docCheck = () => {
       const { valid, expired } = validDocs(documents, docTypes, onDate);
@@ -243,6 +243,7 @@ export function evaluate(reqs, profile, { bidEnd, overrides = new Map() } = {}) 
     }
 
     let o = overrides.get(r.key);
+    if (o && r.locked) o = null; // a locked line (a file that was not read) cannot be marked away
     if (o && o.req_hash && o.req_hash !== reqHash(r)) {
       it.overrideCleared = true;
       it.reason = `${it.reason ? `${it.reason} ` : ''}(An earlier manual "${o.status}" was not applied: this requirement changed in a newer version of the bid.)`;

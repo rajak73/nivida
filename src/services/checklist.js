@@ -59,7 +59,8 @@ export function packChecklist(db, bid, reqs) {
       notes.push(r);
       continue;
     }
-    const m = saved.get(r.key);
+    // A locked line (a file that was not read) takes no mark: it is Check until the file is uploaded and read.
+    const m = r.locked ? null : saved.get(r.key);
     const current = m && m.req_hash === reqHash(r);
     lines.push({
       key: r.key,
@@ -78,6 +79,7 @@ export function packChecklist(db, bid, reqs) {
       // A note written by the program when a newer file changed the line (no user): never shown to a client.
       auto: !!current && m.user_id === null,
       cleared: !!m && !current,
+      locked: !!r.locked,
     });
   }
   const sections = Object.entries(SECTIONS)
@@ -97,6 +99,7 @@ export function setMark(db, actor, bid, reqs, reqKey, { mark, note }) {
   if (!Object.hasOwn(MARKS, String(mark))) throw invalid('Choose Go, Check or No-go.');
   const req = reqs.find((r) => r.key === reqKey);
   if (!req || req.group === 'conditions' || req.group === 'info') throw invalid('This line is not on the current version of the bid.');
+  if (req.locked) throw invalid('This line stays at Check until the file it names is uploaded and read.');
   const text = String(guardFreeText(note, 'Note') || '').slice(0, 300) || null;
   db.prepare(
     `INSERT INTO bid_marks (bid_id, req_key, mark, note, req_hash, user_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -122,7 +125,7 @@ export function resetChangedMarks(db, bid, reqs) {
   let n = 0;
   for (const m of db.prepare('SELECT * FROM bid_marks WHERE bid_id = ?').all(bid.id)) {
     const r = byKey.get(m.req_key);
-    if (r && m.req_hash === reqHash(r)) continue;
+    if (r && !r.locked && m.req_hash === reqHash(r)) continue;
     if (m.mark === 'check' && m.req_hash === null) continue; // already reset
     const was = `Your earlier mark (${MARKS[m.mark]}) was cleared: this line ${r ? 'changed' : 'is no longer'} in the newer files.`;
     db.prepare('UPDATE bid_marks SET mark = ?, note = ?, req_hash = ?, user_id = NULL, updated_at = ? WHERE bid_id = ? AND req_key = ?').run('check', was, r ? reqHash(r) : null, nowIso(), bid.id, m.req_key);

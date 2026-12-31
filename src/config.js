@@ -99,6 +99,12 @@ export const config = {
     noteFirmDetails: bool(env.FEATURE_NOTE_FIRM_DETAILS, false),
   },
 
+  // "What we read and did not read". A page with fewer characters of text than this is reported as a scan or
+  // image that was not read. A scanned page often carries a short signature stamp as its only text.
+  coverage: {
+    minPageChars: int(env.COVERAGE_MIN_PAGE_CHARS, 100),
+  },
+
   // Client note. Languages whose wording a native reader on the team has checked. For any other language the
   // note screen tells the consultant that an AI model wrote the wording and nobody has checked it yet.
   note: {

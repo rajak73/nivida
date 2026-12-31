@@ -4,6 +4,8 @@ import { VERDICT_LABEL } from '../services/checks.js';
 import { FIELD_NAMES } from '../extract/diff.js';
 import { featureOn } from '../config.js';
 import { MARKS, lineId, labelOf } from '../services/checklist.js';
+import { coverageBlock } from './coverage.js';
+import { FILE_KINDS } from '../extract/coverage.js';
 
 const GROUPS = {
   eligibility: 'Eligibility',
@@ -136,7 +138,7 @@ function clientGap(ctx, c) {
  * The checklist of a bid that has no client record (client list switched off): one list under a free-text label.
  * Every line starts at Check and cites its page; the user marks it Go or No-go after checking.
  */
-function labelChecklist(ctx, bid, cl) {
+function labelChecklist(ctx, bid, cl, coverage) {
   const base = `/bids/${bid.id}`;
   const markBadge = (m) => badge(ctx, m, tr(ctx, MARKS[m]));
   const line = (l) => html`<li class="check-item m-${l.mark}" id="${lineId(l.key)}">
@@ -144,7 +146,7 @@ function labelChecklist(ctx, bid, cl) {
       ${l.detail ? html`<div class="muted small">${l.detail}</div>` : ''}
       ${l.note ? html`<div class="small mark-note">${l.by && !l.auto ? `${l.by}: ` : ''}${l.note}</div>` : ''}
       ${citeBlock(l.cites)}
-      ${form(
+      ${l.locked ? html`<p class="small mark-note"><strong>This line stays at Check.</strong> It clears by itself when the file is uploaded and every page of it can be read. Use “Add a file” on this page.</p>` : form(
         ctx,
         `${base}/marks`,
         html`<input type="hidden" name="req_key" value="${l.key}">${input('note', l.marked && !l.auto ? l.note : '', { max: 300, placeholder: 'Your note (optional, shown on the client note)', label: `Note on “${l.title}”` })}
@@ -152,7 +154,7 @@ function labelChecklist(ctx, bid, cl) {
         { cls: 'mark-form' },
       )}
     </li>`;
-  const body = html`${form(ctx, `${base}/label`, html`${field('Label for this bid', input('label', bid.client_label || '', { max: 60, placeholder: 'Client A' }), { hint: 'Any words that tell you whose bid this is. No client details are needed.' })}${button(tr(ctx, 'Save'), { cls: 'btn small ghost' })}`, { cls: 'form label-form' })}
+  const body = html`${coverageBlock(coverage, { level: 3 })}${form(ctx, `${base}/label`, html`${field('Label for this bid', input('label', bid.client_label || '', { max: 60, placeholder: 'Client A' }), { hint: 'Any words that tell you whose bid this is. No client details are needed.' })}${button(tr(ctx, 'Save'), { cls: 'btn small ghost' })}`, { cls: 'form label-form' })}
     <p class="legend small muted">Every line starts at <strong>Check</strong>, because this account holds no client papers to compare with. Read the cited page, then mark the line <strong>Go</strong> or <strong>No-go</strong>. Tap a page reference to read the clause.</p>
     <p class="check-summary">${markBadge(cl.mark)} <span class="small">${cl.counts.go} ${MARKS.go} · ${cl.counts.check} ${MARKS.check} · ${cl.counts.no_go} ${MARKS.no_go}</span></p>
     ${cl.sections.map(
@@ -163,7 +165,7 @@ function labelChecklist(ctx, bid, cl) {
   return card(`Checklist for ${cl.label}`, body, { actions: html`<a href="${base}/note" class="btn small">Client note</a> <a href="${base}?conditions=1#group-conditions" class="small">Show contract conditions</a>`, id: 'checklist' });
 }
 
-export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, versions, attachments, checklist = null }) {
+export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, versions, attachments, checklist = null, coverage = null }) {
   const parsed = doc.parsed;
   const base = `/bids/${bid.id}`;
   const onBid = new Set(clients.map((c) => c.client_id));
@@ -210,8 +212,8 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
     <div>
       ${
         checklist
-          ? labelChecklist(ctx, bid, checklist)
-          : html`${card(`${tr(ctx, 'Clients on this bid')} (${clients.length})`, clientsBody)}
+          ? labelChecklist(ctx, bid, checklist, coverage)
+          : html`${coverageBlock(coverage)}${card(`${tr(ctx, 'Clients on this bid')} (${clients.length})`, clientsBody)}
       ${card(`${tr(ctx, 'Requirements')} (${reqs.filter((r) => r.group !== 'conditions').length})`, requirementList(ctx, reqs), {
         actions: html`<a href="${base}?conditions=1#group-conditions" class="small">Show contract conditions</a>`,
       })}`
@@ -226,10 +228,10 @@ export function detail(ctx, { bid, doc, reqs, clients, allClients, conflict, ver
         ${form(ctx, `${base}/versions`, html`${field('Amended bid PDF (corrigendum)', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: checklist ? 'Free. You see what changed, and your marks on lines that changed go back to Check.' : 'Free. You see what changed and every client is re-checked.' })}${button(tr(ctx, 'Upload corrigendum'), { cls: 'btn small' })}`, { multipart: true })}`,
       )}
       ${card(
-        tr(ctx, 'Attachments'),
+        checklist ? 'Add a file' : tr(ctx, 'Attachments'),
         html`${parsed.attachments?.length ? html`<p class="small">The bid refers to: ${parsed.attachments.join(', ')}</p>` : ''}
-        ${attachments.length ? html`<ul class="plain">${attachments.map((a) => html`<li>${a.label} <span class="muted small">(${a.pages} pages${a.parsed.scanned ? ', scanned — check by hand' : ''})</span></li>`)}</ul>` : ''}
-        ${form(ctx, `${base}/attachments`, html`${field('Attachment PDF', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The buyer\'s ATC, scope of work or specification file. Free.' })}${field('Label', input('label', '', { max: 120, placeholder: 'e.g. Buyer ATC document' }))}${button(tr(ctx, 'Upload attachment'), { cls: 'btn small' })}`, { multipart: true })}`,
+        ${attachments.length ? html`<ul class="plain">${attachments.map((a) => html`<li>${a.file_name || a.label} <span class="muted small">(${FILE_KINDS[a.kind] || FILE_KINDS.other}, ${a.pages} pages${a.parsed.scanned ? ', scanned — check by hand' : ''})</span></li>`)}</ul>` : ''}
+        ${form(ctx, `${base}/attachments`, html`${field('Attachment PDF', input('file', '', { type: 'file', accept: 'application/pdf', required: true }), { hint: 'The buyer\'s ATC, scope of work or specification file. Free.' })}${field('What is this file?', select('kind', [['', 'Work it out from the name'], ...Object.entries(FILE_KINDS).map(([k, v]) => [k, v.charAt(0).toUpperCase() + v.slice(1)])], ''), { hint: 'The buyer’s special terms stay at Check until the buyer’s ATC file is uploaded and read.' })}${field('Label', input('label', '', { max: 120, placeholder: 'e.g. Buyer ATC document' }))}${button(tr(ctx, 'Upload attachment'), { cls: 'btn small' })}`, { multipart: true })}`,
         { id: 'attachments' },
       )}
       ${card(
@@ -257,7 +259,7 @@ const SECTIONS = [
 ];
 const REPORT_LANG = { en: 'English', hi: 'हिन्दी', gu: 'ગુજરાતી' };
 
-export function clientCheck(ctx, { bid, bc, client, documents, check, consentPrices }) {
+export function clientCheck(ctx, { bid, bc, client, documents, check, consentPrices, coverage = null }) {
   const base = `/bids/${bid.id}/clients/${bc.id}`;
   const items = check.items.filter((i) => i.group !== 'conditions');
   const docOptions = [['', 'No document'], ...documents.map((d) => [d.id, `${d.title}${d.expires_on ? ` (until ${d.expires_on})` : ''}`])];
@@ -275,12 +277,12 @@ export function clientCheck(ctx, { bid, bc, client, documents, check, consentPri
           ${i.detail ? html`<div class="muted small">${i.detail}</div>` : ''}
           ${i.docs?.length ? html`<div class="small">Using: ${i.docs.map((d, k) => html`${k ? ', ' : ''}<a href="/documents/${d.id}/file" target="_blank" rel="noopener">${d.title}</a>${d.expires_on ? ` (until ${fmtDate(d.expires_on)})` : ''}`)}</div>` : ''}
           ${citeBlock(i.cites)}
-          <details class="override"><summary>${i.override ? tr(ctx, 'Change your override') : tr(ctx, 'Override: mark it yourself')}</summary>${form(
+          ${i.locked ? html`<p class="small"><strong>This line cannot be marked away.</strong> It clears by itself when the file is uploaded on the bid page and every page of it can be read.</p>` : html`<details class="override"><summary>${i.override ? tr(ctx, 'Change your override') : tr(ctx, 'Override: mark it yourself')}</summary>${form(
             ctx,
             `${base}/override`,
             html`<input type="hidden" name="req_key" value="${i.key}">${select('status', [['met', tr(ctx, 'Met')], ['missing', tr(ctx, 'Missing')], ['na', tr(ctx, 'Not applicable')], ...(i.override ? [['clear', 'Remove override']] : [])], i.override?.status || 'met', { label: `Mark “${i.title}” as` })}
             ${select('document_id', docOptions, '', { label: 'Document that covers it' })}${input('note', i.override?.note || '', { max: 300, placeholder: 'Why (shown in the audit log)', label: 'Why' })}${button(tr(ctx, 'Save'), { cls: 'btn small ghost' })}`,
-          )}</details>
+          )}</details>`}
         </li>`;
   return html`${pageHead(client.legal_name, {
     back: [`/bids/${bid.id}`, bid.bid_number || `Bid #${bid.id}`],
@@ -292,7 +294,7 @@ export function clientCheck(ctx, { bid, bc, client, documents, check, consentPri
   <div class="grid-side">
     <div>${card(
       tr(ctx, 'Checklist'),
-      html`${sections.map((x) => html`<section class="check-group" id="${x.id}"><h3>${tr(ctx, x.title)} <span class="muted">(${x.count})</span></h3><ul class="checks">${x.items.map(item)}</ul></section>`)}`,
+      html`${coverageBlock(coverage, { level: 3 })}${sections.map((x) => html`<section class="check-group" id="${x.id}"><h3>${tr(ctx, x.title)} <span class="muted">(${x.count})</span></h3><ul class="checks">${x.items.map(item)}</ul></section>`)}`,
     )}</div>
     <aside aria-label="Stage and result">
       ${card(

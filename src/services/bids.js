@@ -19,6 +19,7 @@ import { hasConsent } from './consent.js';
 import { enqueue } from './outbox.js';
 import { aiEnabled } from '../extract/ai.js';
 import { resetChangedMarks } from './checklist.js';
+import { docCoverage, packCoverage, guessKind, FILE_KINDS } from '../extract/coverage.js';
 
 export const STAGES = {
   considering: 'Considering',
@@ -40,7 +41,7 @@ const ACTIVE_STAGES = ['preparing', 'submitted', 'tech_qualified', 'tech_rejecte
 export async function ingestDocument(db, data, filename, { kind = 'bid' } = {}) {
   const sha = sha256Hex(data);
   const cached = db.prepare('SELECT * FROM bid_docs WHERE sha256 = ?').get(sha);
-  if (cached) return hydrate(cached);
+  if (cached?.coverage) return hydrate(cached);
   let extracted;
   try {
     extracted = await extractPdfIsolated(data);
@@ -50,20 +51,32 @@ export async function ingestDocument(db, data, filename, { kind = 'bid' } = {}) 
   }
   const gem = parseGemBid(extracted);
   const parsed = gem.isGem ? gem : parseGenericDoc(extracted);
+  const coverage = JSON.stringify(docCoverage(extracted, { isGem: parsed.isGem }));
+  if (cached) {
+    // Read before the coverage check existed: the same bytes uploaded again fill it in. Nothing else changes.
+    db.prepare('UPDATE bid_docs SET coverage = ? WHERE id = ? AND coverage IS NULL').run(coverage, cached.id);
+    return hydrate(db.prepare('SELECT * FROM bid_docs WHERE id = ?').get(cached.id));
+  }
   const reqs = buildRequirements(parsed);
   return tx(db, () => {
     const again = db.prepare('SELECT * FROM bid_docs WHERE sha256 = ?').get(sha);
     if (again) return hydrate(again);
     const file = storeFile(db, { firmId: null, data, originalName: filename, allow: ['pdf'] });
     const r = db
-      .prepare('INSERT INTO bid_docs (sha256, file_id, kind, bid_number, pages, parser, parsed, requirements, ai_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(sha, file.id, parsed.isGem ? kind : 'attachment', parsed.bidNumber, extracted.numPages, parsed.parser, JSON.stringify(parsed), JSON.stringify(reqs), aiEnabled() && parsed.atc?.length ? 'none' : 'skipped', nowIso());
+      .prepare('INSERT INTO bid_docs (sha256, file_id, kind, bid_number, pages, parser, parsed, requirements, ai_status, coverage, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(sha, file.id, parsed.isGem ? kind : 'attachment', parsed.bidNumber, extracted.numPages, parsed.parser, JSON.stringify(parsed), JSON.stringify(reqs), aiEnabled() && parsed.atc?.length ? 'none' : 'skipped', coverage, nowIso());
     return hydrate(db.prepare('SELECT * FROM bid_docs WHERE id = ?').get(Number(r.lastInsertRowid)));
   });
 }
 
 function hydrate(row) {
-  return { ...row, parsed: JSON.parse(row.parsed), requirements: JSON.parse(row.requirements), ai: row.ai_result ? JSON.parse(row.ai_result) : null };
+  return { ...row, parsed: JSON.parse(row.parsed), requirements: JSON.parse(row.requirements), ai: row.ai_result ? JSON.parse(row.ai_result) : null, coverage: row.coverage ? JSON.parse(row.coverage) : null };
+}
+
+/** The name a file was uploaded under, cleaned for display: no folder, no control characters. */
+export function cleanFileName(name) {
+  const base = String(name || '').split(/[\\/]/).pop().replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim();
+  return base ? base.slice(0, 120) : null;
 }
 
 export function bidDoc(db, id) {
@@ -81,7 +94,7 @@ export async function reparseAll(db, readFileFn) {
     const extracted = await extractPdf(data);
     const gem = parseGemBid(extracted);
     const parsed = gem.isGem ? gem : parseGenericDoc(extracted);
-    db.prepare('UPDATE bid_docs SET parser = ?, parsed = ?, requirements = ?, bid_number = ? WHERE id = ?').run(parsed.parser, JSON.stringify(parsed), JSON.stringify(buildRequirements(parsed)), parsed.bidNumber, row.id);
+    db.prepare('UPDATE bid_docs SET parser = ?, parsed = ?, requirements = ?, bid_number = ?, coverage = ? WHERE id = ?').run(parsed.parser, JSON.stringify(parsed), JSON.stringify(buildRequirements(parsed)), parsed.bidNumber, JSON.stringify(docCoverage(extracted, { isGem: parsed.isGem })), row.id);
     n++;
   }
   return n;
@@ -122,7 +135,7 @@ export async function uploadBid(db, actor, data, filename, origin = config.publi
   if (existing) {
     const cur = currentDoc(db, existing);
     if (cur && cur.id === doc.id) return { bid: existing, duplicate: true };
-    const diff = addVersion(db, actor, existing, doc, origin);
+    const diff = addVersion(db, actor, existing, doc, origin, null, filename);
     return { bid: getBid(db, actor, existing.id), versioned: true, diff };
   }
   checkAnalysisAllowed(db, actor.firm);
@@ -137,7 +150,7 @@ export async function uploadBid(db, actor, data, filename, origin = config.publi
       )
       .run(actor.firm.id, doc.bid_number, s.title, s.buyer, s.bid_end_at, s.bid_open_at, s.published_at, s.emd_paise, actor.user.id, now, now);
     const bidId = Number(r.lastInsertRowid);
-    db.prepare('INSERT INTO bid_versions (bid_id, version_no, bid_doc_id, uploaded_by, created_at) VALUES (?, 1, ?, ?, ?)').run(bidId, doc.id, actor.user.id, now);
+    db.prepare('INSERT INTO bid_versions (bid_id, version_no, bid_doc_id, file_name, uploaded_by, created_at) VALUES (?, 1, ?, ?, ?, ?)').run(bidId, doc.id, cleanFileName(filename), actor.user.id, now);
     const bid = db.prepare('SELECT * FROM bids WHERE id = ?').get(bidId);
     syncBidDeadlines(db, bid, bidDates(doc.parsed), doc.requirements);
     audit(db, actor, 'bid.create', 'bid', bidId, { bid_number: doc.bid_number });
@@ -147,15 +160,16 @@ export async function uploadBid(db, actor, data, filename, origin = config.publi
 }
 
 /** Add a corrigendum / amended version, show what changed and re-check every client on the bid. */
-export function addVersion(db, actor, bid, doc, origin = config.publicUrl, note = null) {
+export function addVersion(db, actor, bid, doc, origin = config.publicUrl, note = null, fileName = null) {
   const prev = currentDoc(db, bid);
   const diff = diffBids(prev?.parsed || {}, doc.parsed, prev?.requirements || [], doc.requirements);
   tx(db, () => {
     const no = bid.current_version + 1;
-    db.prepare('INSERT INTO bid_versions (bid_id, version_no, bid_doc_id, note, changes, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO bid_versions (bid_id, version_no, bid_doc_id, file_name, note, changes, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
       bid.id,
       no,
       doc.id,
+      cleanFileName(fileName),
       note,
       JSON.stringify(diff),
       actor.user.id,
@@ -199,16 +213,22 @@ export async function uploadVersion(db, actor, bidId, data, filename, origin) {
   if (!doc.bid_number || doc.bid_number !== bid.bid_number) throw invalid(doc.bid_number ? `This PDF is for ${doc.bid_number}, not ${bid.bid_number || 'this bid'}. Upload it as a new bid instead.` : 'Nivida could not find the bid number in this PDF. A corrigendum must be the amended bid document of the same bid.');
   const cur = currentDoc(db, bid);
   if (cur?.id === doc.id) return { duplicate: true };
-  return { diff: addVersion(db, actor, bid, doc, origin) };
+  return { diff: addVersion(db, actor, bid, doc, origin, null, filename) };
 }
 
-export async function addAttachment(db, actor, bidId, data, filename, label) {
+/**
+ * Add another file of the buyer to a bid. `kind` says what it is (FILE_KINDS); left empty, it is guessed from the
+ * label and the file name, and "other" when neither says.
+ */
+export async function addAttachment(db, actor, bidId, data, filename, label, kind = '') {
   assertCanWrite(actor.firm);
   const bid = getBid(db, actor, bidId);
   const doc = await ingestDocument(db, data, filename, { kind: 'attachment' });
   if (db.prepare('SELECT 1 FROM bid_attachments WHERE bid_id = ? AND bid_doc_id = ?').get(bid.id, doc.id)) return { duplicate: true, doc };
+  const fileName = cleanFileName(filename);
+  const what = Object.hasOwn(FILE_KINDS, String(kind)) ? String(kind) : guessKind(`${label || ''} ${fileName || ''}`);
   tx(db, () => {
-    db.prepare('INSERT INTO bid_attachments (bid_id, bid_doc_id, label, created_at) VALUES (?, ?, ?, ?)').run(bid.id, doc.id, String(label || filename || 'Attachment').slice(0, 120), nowIso());
+    db.prepare('INSERT INTO bid_attachments (bid_id, bid_doc_id, label, file_name, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(bid.id, doc.id, String(label || fileName || 'Attachment').slice(0, 120), fileName, what, nowIso());
     recheckBid(db, bid);
     audit(db, actor, 'bid.attachment', 'bid', bid.id, { pages: doc.pages });
   });
@@ -217,9 +237,29 @@ export async function addAttachment(db, actor, bidId, data, filename, label) {
 
 export function attachmentsOf(db, bidId) {
   return db
-    .prepare('SELECT a.*, d.pages, d.parsed FROM bid_attachments a JOIN bid_docs d ON d.id = a.bid_doc_id WHERE a.bid_id = ? ORDER BY a.id')
+    .prepare('SELECT a.*, d.pages, d.parsed, d.coverage FROM bid_attachments a JOIN bid_docs d ON d.id = a.bid_doc_id WHERE a.bid_id = ? ORDER BY a.id')
     .all(bidId)
-    .map((a) => ({ ...a, parsed: JSON.parse(a.parsed) }));
+    .map((a) => ({ ...a, parsed: JSON.parse(a.parsed), coverage: a.coverage ? JSON.parse(a.coverage) : null, kind: a.kind || guessKind(`${a.label || ''} ${a.file_name || ''}`) }));
+}
+
+/**
+ * "What we read and did not read" for one bid: every uploaded file with its pages, every other file the main
+ * bid PDF names (uploaded or not), every page that was not read, and why the buyer's special terms cannot be Go.
+ */
+export function coverageOf(db, bid, doc = currentDoc(db, bid)) {
+  if (!doc) return null;
+  const v = db.prepare('SELECT file_name FROM bid_versions WHERE bid_id = ? AND version_no = ?').get(bid.id, bid.current_version);
+  const used = new Set();
+  // Two files of one bid may carry the same name; the block must still say which is which.
+  const unique = (name) => {
+    let n = name;
+    for (let k = 2; used.has(n.toLowerCase()); k++) n = `${name} (${k})`;
+    used.add(n.toLowerCase());
+    return n;
+  };
+  const main = { name: unique(v?.file_name || 'Main bid PDF'), pages: doc.pages, coverage: doc.coverage };
+  const attachments = attachmentsOf(db, bid.id).map((a) => ({ name: unique(a.file_name || a.label || 'Attachment'), kind: a.kind, pages: a.pages, coverage: a.coverage }));
+  return packCoverage({ main, attachments, versions: bid.current_version, minChars: config.coverage.minPageChars });
 }
 
 /** All requirements for a bid: current version + uploaded attachments (+ AI results), merged by key. */
@@ -259,6 +299,25 @@ export function requirementsForBid(db, bid) {
       att.detail = `${readable.length} of ${referenced} referenced file(s) uploaded and readable${scanned.length ? `; ${scanned.map((a) => a.label).join(', ')} could not be read (scan) — check by hand` : ''}. ${att.detail}`;
     }
   }
+  // The buyer's special terms cannot be Go while an ATC file is missing or has pages that were not read.
+  // This line is locked: it stays at Check and no mark or override clears it. Uploading the file does.
+  const cov = coverageOf(db, bid, doc);
+  if (cov?.specialTerms.length)
+    merged.push({
+      key: 'review:coverage',
+      group: 'review',
+      title: 'Buyer’s special terms were not fully read',
+      detail: cov.specialTerms.map((x) => x.text).join(' '),
+      check: { type: 'review' },
+      docTypes: [],
+      mandatory: true,
+      locked: true,
+      cites: cov.specialTerms.map((x) => ({ page: x.page, ref: x.file, quote: x.text })),
+      confidence: 'high',
+      source: 'coverage',
+      exemptions: {},
+      params: {},
+    });
   for (const a of scanned)
     merged.push({ key: `review:scan:${a.label}`, group: 'review', title: `Read "${a.label}" by hand: it is a scan and was not read`, detail: '', check: { type: 'review' }, docTypes: [], mandatory: true, cites: [{ page: 1, ref: a.label, quote: 'Scanned PDF (no text layer)' }], confidence: 'low', source: 'attachment', exemptions: {}, params: {} });
   return merged;

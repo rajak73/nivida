@@ -44,8 +44,11 @@ export function englishOnly(text) {
 
 /**
  * Extract pages from a PDF buffer.
- * Returns { pages: [{ n, lines: [{ y, segs: [{ x, text }], text, en }] }], numPages }.
+ * Returns { pages: [{ n, lines: [{ y, segs: [{ x, text }], text, en }], chars, links: [{ url, rect }] }], numPages }.
  * `text` is the raw line; `en` is the English-only line (empty when the line was only Hindi).
+ * `chars` counts the characters of the page's text layer (0 on a scanned or image-only page); `links` are the
+ * web links placed on the page. Both feed the "what we read and did not read" block (coverage.js).
+ * A link is only recorded. Nothing is ever fetched.
  */
 export async function extractPdf(buffer, { maxPages = 120 } = {}) {
   const { getDocument } = await pdfjs();
@@ -68,7 +71,7 @@ export async function extractPdf(buffer, { maxPages = 120 } = {}) {
       await new Promise((r) => setImmediate(r)); // let other requests run between pages
       const page = await doc.getPage(n);
       const tc = await page.getTextContent();
-      pages.push({ n, lines: buildLines(tc.items) });
+      pages.push({ n, lines: buildLines(tc.items), chars: countChars(tc.items), links: await pageLinks(page) });
       page.cleanup();
     }
     return { pages, numPages: doc.numPages };
@@ -78,6 +81,31 @@ export async function extractPdf(buffer, { maxPages = 120 } = {}) {
 }
 
 const MAX_ITEMS_PER_PAGE = 30000;
+const MAX_LINKS_PER_PAGE = 200;
+
+/** Characters in the text layer of a page, spaces not counted. */
+function countChars(items) {
+  let n = 0;
+  for (const it of items) if (it.str) n += it.str.replace(/\s+/g, '').length;
+  return n;
+}
+
+/** Web links on a page (link annotations), with the box each one covers. */
+async function pageLinks(page) {
+  let annotations = [];
+  try {
+    annotations = await page.getAnnotations();
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const a of annotations) {
+    const url = a?.subtype === 'Link' ? a.url || a.unsafeUrl : null;
+    if (!url || !Array.isArray(a.rect) || out.length >= MAX_LINKS_PER_PAGE) continue;
+    out.push({ url: String(url).slice(0, 600), rect: a.rect.map((v) => Math.round(Number(v) || 0)) });
+  }
+  return out;
+}
 
 function buildLines(items) {
   const rows = [];

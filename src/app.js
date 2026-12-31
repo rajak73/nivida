@@ -411,6 +411,7 @@ export function createApp(db) {
       conflict: labelMode ? { conflict: false, clients: [] } : bids.conflictState(db, bid.id),
       versions: db.prepare('SELECT * FROM bid_versions WHERE bid_id = ? ORDER BY version_no').all(bid.id),
       attachments: bids.attachmentsOf(db, bid.id),
+      coverage: bids.coverageOf(db, bid, doc),
     });
     return page(ctx, 'bids', bid.bid_number || 'Bid', showConditions ? html`${body}<div class="card"><div class="card-body">${bv.requirementList(ctx, reqs.filter((x) => x.group === 'conditions'), { showConditions: true })}</div></div>` : body);
   });
@@ -438,7 +439,7 @@ export function createApp(db) {
     const { a, bid, reqs } = bidView(ctx, id);
     const checklist = ck.packChecklist(db, bid, reqs);
     const lang = noteLang(ctx.req.query.get('lang'));
-    return page(ctx, 'bids', `${checklist.label} — ${bid.bid_number || 'bid'}`, packNote(ctx, { firm: a.firm, bid, checklist, lang }), { bare: true, brand: a.firm.name });
+    return page(ctx, 'bids', `${checklist.label} — ${bid.bid_number || 'bid'}`, packNote(ctx, { firm: a.firm, bid, checklist, lang, coverage: bids.coverageOf(db, bid) }), { bare: true, brand: a.firm.name });
   });
   r.post('/bids/:id/check-all', F, (ctx, { id }) => {
     const n = bids.checkAllClients(db, actor(ctx), id);
@@ -479,7 +480,7 @@ export function createApp(db) {
     const f = file(ctx, 'file');
     if (!f) return ctx.fail(`/bids/${Number(id)}`, 'Choose the attachment PDF.');
     try {
-      const out = await bids.addAttachment(db, actor(ctx), id, f.data, f.filename, ctx.form.label);
+      const out = await bids.addAttachment(db, actor(ctx), id, f.data, f.filename, ctx.form.label, ctx.form.kind);
       return ctx.ok(`/bids/${Number(id)}`, out.duplicate ? 'This attachment is already added.' : `Attachment read (${out.doc.pages} pages). ${featureOn('clientList') ? 'Clients were re-checked.' : 'Its lines were added to the checklist.'}`);
     } catch (e) {
       if (e instanceof AppError && e.status < 500) return ctx.fail(`/bids/${Number(id)}`, e.message);
@@ -499,7 +500,7 @@ export function createApp(db) {
       row = bids.getBidClient(db, a, bid.id, bc);
     }
     const client = cl.getClient(db, a, row.client_id);
-    return page(ctx, 'bids', client.legal_name, bv.clientCheck(ctx, { bid, bc: row, client, documents: vault.listDocuments(db, client.id), check: row.check, consentPrices: cs.hasConsent(db, client.id, 'price_memory') }));
+    return page(ctx, 'bids', client.legal_name, bv.clientCheck(ctx, { bid, bc: row, client, documents: vault.listDocuments(db, client.id), check: row.check, consentPrices: cs.hasConsent(db, client.id, 'price_memory'), coverage: bids.coverageOf(db, bid) }));
   });
   r.get('/bids/:id/clients/:bc/report', F, (ctx, { id, bc }) => {
     const a = actor(ctx);
@@ -508,7 +509,7 @@ export function createApp(db) {
     const check = bids.checkOne(db, bid, row);
     const client = cl.getClient(db, a, row.client_id);
     const lang = ['en', 'hi', 'gu'].includes(ctx.req.query.get('lang')) ? ctx.req.query.get('lang') : client.lang;
-    return page(ctx, 'bids', `${client.legal_name} — ${bid.bid_number || 'bid'}`, clientReport(ctx, { firm: a.firm, client, bid, check, lang }), { bare: true, brand: a.firm.name });
+    return page(ctx, 'bids', `${client.legal_name} — ${bid.bid_number || 'bid'}`, clientReport(ctx, { firm: a.firm, client, bid, check, lang, coverage: bids.coverageOf(db, bid) }), { bare: true, brand: a.firm.name });
   });
   r.post('/bids/:id/clients/:bc/stage', F, (ctx, { id, bc }) => {
     bids.setStage(db, actor(ctx), id, bc, ctx.form.stage);

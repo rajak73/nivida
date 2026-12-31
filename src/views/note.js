@@ -6,6 +6,7 @@
 import { html, fmtDate, fmtDateTime } from './ui.js';
 import { localTitle } from './report-i18n.js';
 import { config, featureOn } from '../config.js';
+import { coverageBlock } from './coverage.js';
 
 export const NOTE_LANGS = { en: 'English', hi: 'हिन्दी', gu: 'ગુજરાતી' };
 
@@ -164,7 +165,7 @@ export function packNoteText({ firm, bid, checklist, lang }) {
 }
 
 /** The note itself. `checklist` is packChecklist() of the bid. */
-export function packNote(ctx, { firm, bid, checklist, lang }) {
+export function packNote(ctx, { firm, bid, checklist, lang, coverage = null }) {
   const T = noteStrings(lang);
   const text = packNoteText({ firm, bid, checklist, lang });
   const anyAi = checklist.lines.some((l) => l.source === 'ai');
@@ -186,6 +187,7 @@ export function packNote(ctx, { firm, bid, checklist, lang }) {
     ${bid.buyer ? html`<tr><th>${T.buyer}</th><td>${bid.buyer}</td></tr>` : ''}
     <tr><th>${T.closes}</th><td>${bid.bid_end_at ? fmtDateTime(bid.bid_end_at) : '—'}</td></tr>
   </tbody></table>
+  ${coverageBlock(coverage, { lang })}
   <p class="r-verdict r-v-${checklist.mark}">${overallText(T, checklist)}</p>
   ${checklist.sections.map(sec)}
   <footer class="r-foot"><p>${T.foot}${anyAi ? ` ${T.ai}` : ''}</p><p>${T.prepared}: ${notePreparedBy(firm)}</p></footer>

@@ -303,6 +303,18 @@ mark.ph { background: var(--warn-soft); color: var(--warn); font-weight: 700; pa
 .r-v-no_go { background: #fde9e7; color: #b42318; }
 .r-v-check { background: #fff3dc; color: #9a5b00; }
 .r-foot { margin-top: 18px; border-top: 1px solid #ccc; padding-top: 8px; font-size: 0.85rem; color: #444; }
+/* "What we read and did not read" */
+.cov { border: 1px solid var(--line-2, #d5d9e0); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; background: #fafbfc; font-size: 0.92rem; }
+.cov .cov-title { font-size: 1.02rem; margin: 0 0 6px; border: 0; padding: 0; }
+.cov h4 { font-size: 0.86rem; margin: 10px 0 2px; color: #333; }
+.cov ul { margin: 0; padding-left: 20px; }
+.cov li { padding: 1px 0; overflow-wrap: anywhere; }
+.cov p { margin: 2px 0; }
+.cov-ok { color: #157a46; font-weight: 600; }
+.cov-no { color: #9a3412; font-weight: 600; }
+.cov li.cov-no { font-weight: 400; }
+.cov-file { color: #555; font-weight: 400; }
+.report .cov { background: #fff; }
 .r-m-go { color: #157a46; }
 .r-m-check { color: #9a5b00; }
 .r-m-no_go { color: #b42318; }
@@ -327,6 +339,7 @@ mark.ph { background: var(--warn-soft); color: var(--warn); font-weight: 700; pa
   .r-verdict, .badge, .inv-stamp, .pinv-stamp { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .r-verdict { border: 1px solid currentColor; }
   .report h2, .inv h2 { break-after: avoid; }
+  .cov { break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .r-table tr, .inv-lines tr, .pinv-table tr, .inv-totals, .pinv-totals { break-inside: avoid; }
   .table-wrap { overflow: visible; }
 }

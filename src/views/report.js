@@ -3,6 +3,7 @@
 import { html, fmtDateTime } from './ui.js';
 import { localTitle, localReason } from './report-i18n.js';
 import { noteHead, notePreparedBy, noteActions, aiWordingCaution, noteIdentity } from './note.js';
+import { coverageBlock } from './coverage.js';
 
 const S = {
   en: {
@@ -79,7 +80,7 @@ export function whatsappText({ firm, client, bid, check, lang }) {
   });
 }
 
-export function clientReport(ctx, { firm, client, bid, check, lang }) {
+export function clientReport(ctx, { firm, client, bid, check, lang, coverage = null }) {
   const T = reportStrings(lang);
   const items = check.items.filter((i) => i.group !== 'conditions' && i.status !== 'info');
   // Reasons come from codes so they read in the seller's language and never show consultant-only words
@@ -107,6 +108,7 @@ export function clientReport(ctx, { firm, client, bid, check, lang }) {
     ${bid.buyer ? html`<tr><th>${T.buyer}</th><td>${bid.buyer}</td></tr>` : ''}
     <tr><th>${T.closes}</th><td>${bid.bid_end_at ? fmtDateTime(bid.bid_end_at) : '—'}</td></tr>
   </tbody></table>
+  ${coverageBlock(coverage, { lang })}
   <p class="r-verdict r-v-${check.verdict}">${T.verdict[check.verdict]}</p>
   ${sec(T.missing, items.filter((i) => i.status === 'missing' || i.status === 'expired'))}
   ${sec(T.todo, items.filter((i) => i.status === 'todo'))}

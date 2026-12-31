@@ -118,3 +118,19 @@ A client note (the checklist written for the consultant's own client) carries th
 - The foot of the note says it was prepared "with the help of software", and marks points read by an AI model as "AI". This is deliberate: the consultant's client is told plainly.
 - `FEATURE_NOTE_FIRM_DETAILS=1` brings back the older extra lines (tag line, email, legal name, GSTIN). Leave it off for the two-week test.
 
+## 11. "What we read and did not read"
+
+Every checklist and client note starts with this block. It is built only from the files that were uploaded:
+
+- every uploaded file with its page count;
+- every place where the main bid PDF links to or names another file of the buyer ("Buyer uploaded ATC document", "Specification Document", "Scope of work", "BOQ Detail Document", any "Click here to view the file" or "View File" row, a file name such as `1700000001.pdf`), shown as *uploaded* or *not uploaded, not read*;
+- every page with fewer than `COVERAGE_MIN_PAGE_CHARS` characters of text (default 100), listed as "page N of file X is a scan or image: not read". There is no OCR;
+- the corrigendum line: a bid PDF cannot say whether the buyer issued a corrigendum later, and the block says so.
+
+While a buyer's ATC file is missing or has unread pages (or the main bid PDF itself has unread pages), the special-terms section carries a locked line and stays at Check. No mark and no override clears it; uploading the file does.
+
+The program never opens a link and never downloads a file. Links to the portal's own standard terms are counted and reported as not opened.
+
+- [ ] **A person must re-run this on real bid packs** (main PDF with its ATC, specification and scope files, as downloaded by hand) and read the block against the bid page: are all the buyer's files found, and is each one matched to the right upload? It has been tested with small made-up PDFs and with the four bid PDFs in `test/fixtures` only.
+- Files read before this check existed show "pages were not checked for scans". Uploading the same file again fills the facts in. (An engineer can do it for every stored file with `reparseAll` in `src/services/bids.js`; no script calls it yet.)
+
